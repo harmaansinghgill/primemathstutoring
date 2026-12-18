@@ -105,7 +105,7 @@ The student area runs on the Supabase project **prime-maths-tutoring** (London):
 - [ ] Connect a Resend account so notifications are emailed (step 8 of `portal-setup/README.md`)
 - [x] Upload the four guide PDFs as resources in the student area
 
-- [ ] If lessons move from Zoom to Discord, change the mentions of Zoom in `index.html` (the "At a glance" box, step 3 of How It Works, and the "Are lessons online?" FAQ, which also feeds Google's copy of the FAQs), `contact.html` (Quick answers) and `llms.txt`. Search each file for `Zoom`.
+- [x] Lessons moved from Zoom to Google Meet. If the platform changes again, search every page and `llms.txt` for `Google Meet`, including the structured data at the top of each level page and the "Are lessons online?" FAQ, which also feeds Google's copy of the FAQs.
 
 - [x] Connect www.primemathstutoring.co.uk (see "Connecting your domain")
 - [x] Get a Web3Forms access key (done: it's in `site.js`)
