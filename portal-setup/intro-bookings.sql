@@ -1,5 +1,6 @@
 -- Prime Maths Tutoring student area, part 4: booking free intro calls.
 -- Run this after parts 1 and 2: SQL Editor, New query, paste everything, Run.
+-- The clean-up job at the end needs the pg_cron extension (Database, Extensions), as in part 3.
 --
 -- What it adds:
 --   * Each tutor has a weekly pattern of times they take intro calls (e.g. weekdays 5pm to 9pm),
@@ -243,3 +244,11 @@ revoke execute on function public.book_intro(jsonb) from public;
 grant execute on function public.book_intro(jsonb) to anon, authenticated;
 
 -- Tutors see the tutor names for bookings (already covered by staff_names()).
+
+-- Keeping only what we need (see /privacy): every night at 3:20am, delete intro bookings more than
+-- 12 months old, and one-off slot changes that are over a week in the past.
+select cron.schedule('pmt-delete-old-intros', '20 3 * * *', $$
+  delete from public.intro_bookings where starts_at < now() - interval '12 months';
+  delete from public.availability_changes where starts_at < now() - interval '7 days';
+  delete from public.notifications where kind = 'intro_booked' and created_at < now() - interval '12 months';
+$$);

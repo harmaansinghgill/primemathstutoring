@@ -1072,3 +1072,35 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
   .pattern-add select { font-size: 16px; }
   .intro-notes-form textarea { font-size: 16px; }
 }
+
+/* Privacy page */
+.legal { max-width: 50rem; display: grid; gap: clamp(1.75rem, 4vw, 2.5rem); }
+.legal-updated { font-size: 0.875rem; }
+.legal-contents { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.legal-contents a { padding: 0.4rem 0.85rem; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); text-decoration: none; font-size: 0.9rem; }
+.legal-contents a:hover { border-color: var(--brand); color: var(--ink); }
+.legal-body { min-width: 0; }
+.legal-body h2 { font-size: clamp(1.35rem, 2.6vw, 1.6rem); margin: 2.4rem 0 0.8rem; scroll-margin-top: 6rem; }
+.legal-body > h2:first-child { margin-top: 0; }
+.legal-body h3 { font-size: 1.05rem; margin: 1.4rem 0 0.4rem; }
+.legal-body p, .legal-body li { color: var(--ink-2); }
+.legal-body p { margin: 0 0 1rem; }
+.legal-body ul { margin: 0 0 1rem; padding-left: 1.25rem; display: grid; gap: 0.5rem; }
+.legal-body strong { color: var(--ink); font-weight: 600; }
+.legal-points { list-style: none; padding: 0 !important; }
+.legal-points li { padding: 0.85rem 1rem; border: 1px solid var(--line); border-left: 2px solid var(--brand); border-radius: 0 12px 12px 0; background: var(--card); }
+.legal-table-wrap { overflow-x: auto; margin: 0 0 1rem; border: 1px solid var(--line); border-radius: 12px; }
+.legal-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 0.75rem 0.9rem; border-top: 1px solid var(--line); }
+.legal-table thead th { border-top: 0; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); font-weight: 600; background: var(--paper-2); }
+.legal-table tbody th { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.legal-table td { color: var(--ink-2); }
+.legal-table td:last-child { white-space: nowrap; }
+@media (max-width: 640px) {
+  .legal-table, .legal-table tbody, .legal-table tr, .legal-table th, .legal-table td { display: block; }
+  .legal-table thead { display: none; }
+  .legal-table tr { padding: 0.75rem 0.9rem; border-top: 1px solid var(--line); }
+  .legal-table tbody tr:first-child { border-top: 0; }
+  .legal-table th, .legal-table td { padding: 0; border: 0; white-space: normal !important; }
+  .legal-table td:last-child { font-size: 0.85rem; margin-top: 0.2rem; }
+}
