@@ -429,6 +429,7 @@
     else if (n.kind === 'intro_booked') goTo({ tab: 'intros' });
     else if (n.kind === 'lesson_check' || n.kind === 'payment') goTo({ tab: staff ? 'lessons' : 'payments' });
     else if (n.kind === 'lesson_cancelled') goTo({ tab: staff ? 'lessons' : 'homework' });
+    else if (n.kind === 'account_review') goTo({ tab: 'students' });
     else goTo({ tab: 'homework', hw: n.homework_id });
   });
 

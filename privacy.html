@@ -82,11 +82,11 @@
 
         <h2 id="collect">What we collect</h2>
         <h3>When you book a free intro call</h3>
-        <p>The student's first name, a parent or guardian's name (if the student is under 18), an email address, a phone number, the year group, subject, exam board and grades, anything you choose to tell us in the notes box, and the time you pick.</p>
+        <p>The student's first name, a parent or guardian's name (if the student is under 18), an email address, a phone number, the year group, subject, exam board and grades, anything you choose to tell us in the notes box, and the time you pick. We use the phone number to send you a WhatsApp message confirming the call, and a reminder.</p>
         <h3>When you send a message through the contact form</h3>
         <p>Your name, email address, your message, and a phone number if you add one.</p>
         <h3>When you become a student</h3>
-        <p>We set up a login for the student area. In it we keep the student's name and email, the subjects they study with us, the homework we set, the work they hand in (photos and PDFs), marks and feedback, messages with their tutor, and short notes tutors write to plan lessons. If a parent asks for updates, we also keep the parent's email address so we can send them.</p>
+        <p>We set up a login for the student area. In it we keep the student's name and email, the subjects they study with us, the homework we set, the work they hand in (photos and PDFs), marks and feedback, messages with their tutor, and short notes tutors write to plan lessons. We also keep the weekly lesson time, which lessons happened, and any cancellations with the reason given (for example "ill"), so lessons are charged fairly. If a parent asks for updates, we also keep the parent's email address so we can send them.</p>
         <h3>During lessons</h3>
         <p>Lessons happen on Google Meet. We don't record lessons.</p>
         <h3>Payments</h3>
@@ -98,7 +98,7 @@
         <p>The law (UK GDPR) asks us to give a reason for each use. Ours are:</p>
         <ul>
           <li><strong>To arrange and run lessons</strong>, which you've asked us to do. This covers booking your intro call, matching you with a tutor, setting and marking homework, and messages between students and tutors.</li>
-          <li><strong>To keep you updated</strong>: reminders about homework, marks, and messages. Everyone can turn each kind of email off in the student area's settings.</li>
+          <li><strong>To keep you updated</strong>: reminders about homework, marks, and messages. Students can turn each of these emails off in the student area's settings. Emails about bookings, lessons, cancellations and payments always go out, because they're part of running the lessons.</li>
           <li><strong>To take payment</strong> and keep the records HMRC requires.</li>
           <li><strong>To keep everyone safe</strong>, for example by keeping a record of messages between tutors and students.</li>
         </ul>
@@ -112,8 +112,9 @@
             <tbody>
               <tr><th scope="row">Supabase</th><td>Our student area and intro call bookings: the database, logins and uploaded work</td><td>London, UK</td></tr>
               <tr><th scope="row">Web3Forms</th><td>Passes the booking and contact forms to our email inbox</td><td>EU and US</td></tr>
-              <tr><th scope="row">Google</th><td>Google Meet for lessons, and calendar invites for lesson times</td><td>UK, EU and US</td></tr>
-              <tr><th scope="row">Our email provider</th><td>Our inbox, where booking and contact form copies arrive</td><td>UK, EU and US</td></tr>
+              <tr><th scope="row">Google</th><td>Google Meet for lessons and intro calls, and the calendar invites for them</td><td>UK, EU and US</td></tr>
+              <tr><th scope="row">Namecheap and Google (Gmail)</th><td>Our email: Namecheap passes emails sent to hello@ on to our Gmail inbox, where booking and contact form copies arrive</td><td>UK, EU and US</td></tr>
+              <tr><th scope="row">WhatsApp</th><td>Messages to families about intro calls and lessons, sent by your tutor</td><td>UK, EU and US</td></tr>
               <tr><th scope="row">Resend</th><td>Sends our emails: intro call confirmations and reminders, student area notifications and password resets</td><td>EU and US</td></tr>
               <tr><th scope="row">Stripe</th><td>Direct Debit and card payments</td><td>UK, EU and US</td></tr>
               <tr><th scope="row">GitHub Pages</th><td>Hosts this website. Like any website host, it briefly logs visitors' IP addresses for security</td><td>US</td></tr>
@@ -136,7 +137,7 @@
           <li><strong>Intro call bookings</strong> are deleted automatically 12 months after the call. If you go on to have lessons, what we need moves into the student area.</li>
           <li><strong>Contact form messages</strong> are deleted from our inbox within 12 months, unless they lead to lessons.</li>
           <li><strong>Student area accounts</strong> (homework, work, marks and messages) are kept while lessons carry on, and deleted 12 months after the last lesson, unless you ask us to delete them sooner.</li>
-          <li><strong>Payment records</strong> are kept for 6 years, because HMRC requires it.</li>
+          <li><strong>Payment records</strong> (amounts and dates) are kept for 6 years, because HMRC requires it. Stripe keeps these for us.</li>
         </ul>
 
         <h2 id="children">Children</h2>

@@ -40,6 +40,7 @@ function link(r: Row) {
   if (r.kind === 'handed_in') return `${SITE}/portal?go=marking`;
   if (r.kind === 'lesson_check') return `${SITE}/portal?go=lessons`;
   if (r.kind === 'lesson_cancelled') return r.role === 'student' ? `${SITE}/portal` : `${SITE}/portal?go=lessons`;
+  if (r.kind === 'account_review') return `${SITE}/portal?go=students`;
   if (r.kind === 'payment') return `${SITE}/portal?go=${r.role === 'student' ? 'payments' : 'lessons'}`;
   if (r.homework_id) return `${SITE}/portal?go=homework&hw=${r.homework_id}`;
   return `${SITE}/portal`;
