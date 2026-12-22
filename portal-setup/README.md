@@ -128,7 +128,15 @@ Emails come from `notifications@primemathstutoring.co.uk`, and replies go to `he
 | Sender email | `notifications@primemathstutoring.co.uk` |
 | Sender name | `Prime Maths Tutoring` |
 
-Until then, reset a student's password yourself by running this in the SQL Editor:
+Then make the email look like the others: in **Authentication**, then **Emails**, then **Templates**, open **Reset password**,
+set the subject to `Reset your Prime Maths Tutoring password`, and paste in the whole of
+`email-templates/reset-password.html` (Source view). Keep `{{ .ConfirmationURL }}` exactly as it is.
+
+Also check **Authentication**, then **URL Configuration**: Site URL `https://www.primemathstutoring.co.uk`, and
+`https://www.primemathstutoring.co.uk/portal` listed under Redirect URLs, so the link opens the student area.
+
+A tutor can also give a student a new password from the Students tab or the intro call card (**New password**).
+Without custom SMTP, or in an emergency, reset it by running this in the SQL Editor:
 
 ```sql
 update auth.users
