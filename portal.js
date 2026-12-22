@@ -553,15 +553,41 @@
     p.textContent = message;
     if (near && near.parentNode) near.parentNode.insertBefore(p, near.nextSibling);
   }
+  // Phone photos are 3 to 8 MB. Shrinking them to 2000 px JPEGs (about 300 to 600 KB) keeps
+  // handwriting sharp and stretches the free plan's 1 GB of storage roughly ten times further.
+  var SHRINK = { max: 2000, quality: 0.82, over: 700 * 1024 };
+  function shrinkImage(file) {
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || file.size < SHRINK.over || !window.createImageBitmap) return Promise.resolve(file);
+    return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
+      var k = Math.min(1, SHRINK.max / Math.max(bmp.width, bmp.height));
+      var c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      var g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // transparent PNGs get a white page, not black
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      return new Promise(function (done) { c.toBlob(done, 'image/jpeg', SHRINK.quality); });
+    }).then(function (blob) {
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+    }).catch(function () { return file; }); // anything odd: upload the original
+  }
+  // The name shown and downloaded matches what was stored (a shrunk photo becomes .jpg).
+  function storedName(path, name) {
+    return /\.jpg$/.test(path) && !/\.jpe?g$/i.test(name) ? name.replace(/\.[^.]+$/, '') + '.jpg' : name;
+  }
   function upload(path, file) {
-    return client.storage.from(BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined }).then(function (res) {
+    return shrinkImage(file).then(function (f) {
+      if (f !== file) path = path.replace(/\.[^.\/]+$/, '') + '.jpg';
+      return client.storage.from(BUCKET).upload(path, f, { upsert: false, contentType: f.type || undefined });
+    }).then(function (res) {
       if (res.error) throw res.error;
       return path;
     });
   }
   function uploadAll(folder, files) {
     return Promise.all(files.map(function (f) {
-      return upload(folder + safeFileName(f.name), f).then(function (path) { return { path: path, name: f.name }; });
+      return upload(folder + safeFileName(f.name), f).then(function (path) { return { path: path, name: storedName(path, f.name) }; });
     }));
   }
   function fileButton(path, name, label) {
@@ -2103,13 +2129,13 @@
     }).select().single().then(function (res) {
       hw = check(res);
       return file ? upload('homework/' + hw.id + '/' + safeFileName(file.name), file).then(function (path) {
-        return client.from('homework').update({ attachment_path: path, attachment_name: file.name }).eq('id', hw.id).then(check);
+        return client.from('homework').update({ attachment_path: path, attachment_name: storedName(path, file.name) }).eq('id', hw.id).then(check);
       }) : null;
     }).then(function () {
       if (!answersText && !answersFile) return null;
       var up = answersFile ? upload('answers/' + hw.id + '/' + safeFileName(answersFile.name), answersFile) : Promise.resolve(null);
       return up.then(function (path) {
-        return client.from('homework_answers').insert({ homework_id: hw.id, answers: answersText, file_path: path, file_name: path ? answersFile.name : null }).then(check);
+        return client.from('homework_answers').insert({ homework_id: hw.id, answers: answersText, file_path: path, file_name: path ? storedName(path, answersFile.name) : null }).then(check);
       });
     }).then(function () {
       // Assigning it last means students are told once the worksheet is there to download.
@@ -2259,7 +2285,7 @@
     }).select().single().then(function (res) {
       var r = check(res);
       return upload('resources/' + r.id + '/' + safeFileName(file.name), file).then(function (path) {
-        return client.from('resources').update({ file_path: path, file_name: file.name }).eq('id', r.id).then(check);
+        return client.from('resources').update({ file_path: path, file_name: storedName(path, file.name) }).eq('id', r.id).then(check);
       });
     }).then(function () {
       busy(form, false);
