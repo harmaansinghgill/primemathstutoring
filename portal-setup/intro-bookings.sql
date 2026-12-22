@@ -150,6 +150,16 @@ language sql stable security definer set search_path = public as $$
     and not exists (select 1 from public.intro_bookings b
                     where b.tutor_id = c.tutor_id and b.status = 'booked'
                       and b.starts_at < c.starts_at + interval '30 minutes' and b.ends_at > c.starts_at)
+    -- not on top of one of the tutor's weekly lessons (needs the lessons table from payments.sql / google-meet.sql)
+    and not exists (select 1 from public.lessons l
+                    cross join lateral (select (c.starts_at at time zone 'Europe/London')::date as d) x
+                    cross join lateral (select ((x.d + l.start_time) at time zone 'Europe/London') as ls) y
+                    where l.tutor_id = c.tutor_id
+                      and (l.status = 'active' or l.ended_on is not null)
+                      and extract(dow from x.d) = l.weekday
+                      and x.d >= l.starts_on and (l.ended_on is null or x.d < l.ended_on)
+                      and y.ls < c.starts_at + interval '30 minutes'
+                      and y.ls + l.minutes * interval '1 minute' > c.starts_at)
 $$;
 revoke execute on function public.intro_slot_tutors(date, integer) from public, anon, authenticated;
 
