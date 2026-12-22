@@ -945,15 +945,7 @@
 
     payments: function (root) { root.innerHTML = Pay.studentHtml(); },
 
-    resources: function (root) {
-      var res = D.resources.slice();
-      root.innerHTML = '<div class="stack">' + (res.length ? res.map(function (r) {
-        return '<article class="res-card"><div><h3>' + esc(r.title) + '</h3>' +
-          (r.description ? '<p>' + esc(r.description) + '</p>' : '') +
-          '<p class="portal-muted portal-small">' + esc(subjectName(r.subject)) + ' &middot; ' + esc(formatDate(r.created_at, true)) + '</p></div>' +
-          (r.file_path ? fileButton(r.file_path, r.file_name, 'Download') : '') + '</article>';
-      }).join('') : '<p class="empty">Nothing shared yet. Slides and notes from your lessons will appear here.</p>') + '</div>';
-    },
+    resources: function (root) { Library.render(root, false); },
 
     settings: function (root) {
       root.innerHTML = settingsHtml([
@@ -964,6 +956,142 @@
       ]);
     },
   };
+
+
+  // ---- The resources library: folders, a path at the top, and search (shared by students and tutors) ----
+  // A file's folder is a path like 'A level/Pure/Integration'. A folder exists while something is in it
+  // (tutors can also make an empty one for this visit, to share files into).
+  var Library = (function () {
+    var path = '', q = '', made = {};
+    var sorter = new Intl.Collator('en-GB', { numeric: true, sensitivity: 'base' });
+    function clean(f) {
+      return String(f || '').split('/').map(function (x) { return x.trim().replace(/\s+/g, ' '); }).filter(Boolean).join('/').slice(0, 200);
+    }
+    function parentOf(p) { return p.indexOf('/') < 0 ? '' : p.slice(0, p.lastIndexOf('/')); }
+    function leaf(p) { return p.slice(p.lastIndexOf('/') + 1); }
+    function inside(f, p) { return f === p || f.indexOf(p + '/') === 0; }
+    function folders() {
+      var set = {};
+      D.resources.map(function (r) { return r.folder; }).concat(Object.keys(made)).forEach(function (f) {
+        f = clean(f);
+        while (f) { set[f] = true; f = parentOf(f); }
+      });
+      return Object.keys(set).sort(sorter.compare);
+    }
+    function count(p) { return D.resources.filter(function (r) { return inside(clean(r.folder), p); }).length; }
+    function byTitle(a, b) { return sorter.compare(a.title, b.title); }
+    function words() { return q.toLowerCase().split(/\s+/).filter(Boolean); }
+    function matches(r, w) {
+      var hay = [r.title, r.description, r.file_name, r.folder, subjectName(r.subject)].join(' ').toLowerCase();
+      return w.every(function (x) { return hay.indexOf(x) >= 0; });
+    }
+    function plural(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+
+    function card(r, forStaff, showFolder) {
+      var f = clean(r.folder);
+      return '<article class="res-card" data-id="' + esc(r.id) + '"><div><h3>' + esc(r.title) + '</h3>' +
+        (r.description ? '<p>' + esc(r.description) + '</p>' : '') +
+        '<p class="portal-muted portal-small">' + esc(subjectName(r.subject)) +
+        (forStaff && r.student_id ? ' &middot; only ' + esc(nameOf(r.student_id)) : '') +
+        ' &middot; ' + esc(formatDate(r.created_at, true)) + '</p>' +
+        (showFolder ? '<p><button type="button" class="lib-chip" data-lib-go="' + esc(f) + '">' + esc(f ? f.split('/').join(' / ') : 'Top level') + '</button></p>' : '') + '</div>' +
+        '<div class="res-actions">' + (r.file_path ? fileButton(r.file_path, r.file_name, 'Download') : '') +
+        (forStaff ? '<button type="button" class="text-button" data-lib-move>Move</button><button type="button" class="text-button res-delete">Remove</button>' : '') +
+        '</div></article>';
+    }
+
+    function body(forStaff) {
+      var w = words();
+      if (w.length) {
+        var hits = D.resources.filter(function (r) { return matches(r, w); }).sort(byTitle);
+        var fhits = folders().filter(function (f) { return w.every(function (x) { return leaf(f).toLowerCase().indexOf(x) >= 0; }); });
+        return '<p class="portal-muted portal-small lib-count">' + plural(hits.length, 'file') + (fhits.length ? ' and ' + plural(fhits.length, 'folder') : '') + ' found</p>' +
+          (fhits.length ? '<div class="lib-folders">' + fhits.map(function (f) { return folderTile(f, true); }).join('') + '</div>' : '') +
+          (hits.length ? '<div class="stack">' + hits.map(function (r) { return card(r, forStaff, true); }).join('') + '</div>'
+            : fhits.length ? '' : '<p class="empty">Nothing matches &ldquo;' + esc(q) + '&rdquo;. Try fewer words.</p>');
+      }
+      var subs = folders().filter(function (f) { return parentOf(f) === path; });
+      var here = D.resources.filter(function (r) { return clean(r.folder) === path; }).sort(byTitle);
+      var crumbs = '<nav class="lib-crumbs" aria-label="Folders"><button type="button" data-lib-go=""' + (path ? '' : ' aria-current="page"') + '>All resources</button>' +
+        (path ? path.split('/').map(function (part, i, all) {
+          var to = all.slice(0, i + 1).join('/');
+          return '<span aria-hidden="true">/</span><button type="button" data-lib-go="' + esc(to) + '"' + (i === all.length - 1 ? ' aria-current="page"' : '') + '>' + esc(part) + '</button>';
+        }).join('') : '') +
+        (forStaff && path && count(path) ? '<button type="button" class="text-button lib-rename" data-lib-rename>Rename this folder</button>' : '') + '</nav>';
+      if (!D.resources.length && !subs.length) return crumbs + '<p class="empty">' + (forStaff ? 'Nothing shared yet. Use &ldquo;Share a file&rdquo; above.' : 'Nothing shared yet. Slides and notes from your lessons will appear here.') + '</p>';
+      return crumbs +
+        (subs.length ? '<div class="lib-folders">' + subs.map(function (f) { return folderTile(f, false); }).join('') + '</div>' : '') +
+        (here.length ? '<div class="stack">' + here.map(function (r) { return card(r, forStaff, false); }).join('') + '</div>'
+          : subs.length ? '' : '<p class="empty">' + (forStaff ? 'This folder is empty. Share a file and it goes in here.' : 'Nothing in this folder yet.') + '</p>');
+    }
+    function folderTile(f, full) {
+      var n = count(f);
+      return '<button type="button" class="lib-folder" data-lib-go="' + esc(f) + '"><span class="lib-icon" aria-hidden="true"></span>' +
+        '<span class="lib-name">' + esc(full ? f.split('/').join(' / ') : leaf(f)) + '</span><span class="portal-muted portal-small">' + (n ? plural(n, 'file') : 'Empty') + '</span></button>';
+    }
+
+    function render(root, forStaff) {
+      if (path && folders().indexOf(path) < 0) path = '';
+      root.innerHTML = '<div class="lib"' + (forStaff ? ' data-staff' : '') + '><div class="lib-bar">' +
+        '<input type="search" class="lib-search" placeholder="Search by title, topic or folder" aria-label="Search resources" value="' + esc(q) + '" autocomplete="off">' +
+        (forStaff ? '<button type="button" class="btn btn-ghost btn-small btn-cant" data-lib-new>New folder</button>' : '') +
+        '</div><div class="lib-body">' + body(forStaff) + '</div></div>';
+      if (forStaff) $('res-folder').value = path;
+    }
+    function redraw(lib) { var staffView = lib.hasAttribute('data-staff'); render(lib.parentNode, staffView); }
+
+    document.addEventListener('input', function (e) {
+      if (!e.target.classList.contains('lib-search')) return;
+      var lib = e.target.closest('.lib');
+      q = e.target.value;
+      lib.querySelector('.lib-body').innerHTML = body(lib.hasAttribute('data-staff'));
+    });
+    document.addEventListener('click', function (e) {
+      var lib = e.target.closest('.lib');
+      if (!lib) return;
+      var go = e.target.closest('[data-lib-go]');
+      if (go) { path = clean(go.dataset.libGo); q = ''; redraw(lib); lib = document.querySelector('.lib'); if (lib) lib.scrollIntoView({ block: 'nearest' }); return; }
+      if (e.target.closest('[data-lib-new]')) {
+        var name = clean((prompt('Name of the new folder' + (path ? ' (inside ' + leaf(path) + ')' : '') + ':') || '').replace(/\//g, ' '));
+        if (!name) return;
+        path = clean(path ? path + '/' + name : name); made[path] = true; q = '';
+        redraw(lib);
+        var share = $('res-share'); if (share) share.open = true;
+        return;
+      }
+      if (e.target.closest('[data-lib-rename]')) {
+        var to = clean((prompt('New name for "' + leaf(path) + '":', leaf(path)) || '').replace(/\//g, ' '));
+        if (!to || to === leaf(path)) return;
+        var from = path, np = clean(parentOf(from) ? parentOf(from) + '/' + to : to);
+        var jobs = D.resources.filter(function (r) { return inside(clean(r.folder), from); }).map(function (r) {
+          return client.from('resources').update({ folder: np + clean(r.folder).slice(from.length) }).eq('id', r.id).then(check);
+        });
+        Promise.all(jobs).then(function () { path = np; return refresh(); }).catch(function (err) { alert(friendly(err)); });
+        return;
+      }
+      var mv = e.target.closest('[data-lib-move]');
+      if (mv) {
+        var cardEl = mv.closest('.res-card'), r = by(D.resources, 'id', cardEl.dataset.id)[0];
+        var old = lib.querySelector('.lib-move'); if (old) old.remove();
+        cardEl.insertAdjacentHTML('afterend', '<form class="lib-move" data-id="' + esc(r.id) + '"><label>Move &ldquo;' + esc(r.title) + '&rdquo; to' +
+          '<input name="folder" list="res-folders" value="' + esc(clean(r.folder)) + '" placeholder="Top level" autocomplete="off"></label>' +
+          '<button class="btn btn-small" type="submit">Move</button><button type="button" class="text-button" data-lib-cancel>Cancel</button></form>');
+        cardEl.nextElementSibling.querySelector('input').focus();
+        return;
+      }
+      if (e.target.closest('[data-lib-cancel]')) e.target.closest('.lib-move').remove();
+    });
+    document.addEventListener('submit', function (e) {
+      var f = e.target;
+      if (!f.classList.contains('lib-move')) return;
+      e.preventDefault();
+      var to = clean(f.folder.value);
+      f.querySelector('button[type="submit"]').disabled = true;
+      client.from('resources').update({ folder: to }).eq('id', f.dataset.id).then(check).then(refresh)
+        .catch(function (err) { f.querySelector('button[type="submit"]').disabled = false; alert(friendly(err)); });
+    });
+    return { render: render, folders: folders, clean: clean, open: function (p) { path = clean(p); q = ''; } };
+  })();
 
   document.addEventListener('submit', function (e) {
     var form = e.target;
@@ -1211,14 +1339,9 @@
       $('res-student').innerHTML = '<option value="">Everyone taking the subject</option>' + students().map(function (p) {
         return '<option value="' + esc(p.id) + '">Only ' + esc(p.full_name || p.email) + '</option>';
       }).join('');
-      $('staff-resources').innerHTML = D.resources.length ? D.resources.map(function (r) {
-        return '<article class="res-card" data-id="' + esc(r.id) + '"><div><h3>' + esc(r.title) + '</h3>' +
-          (r.description ? '<p>' + esc(r.description) + '</p>' : '') +
-          '<p class="portal-muted portal-small">' + esc(subjectName(r.subject)) + (r.student_id ? ' &middot; only ' + esc(nameOf(r.student_id)) : '') +
-          ' &middot; ' + esc(formatDate(r.created_at, true)) + '</p></div>' +
-          '<div class="res-actions">' + (r.file_path ? fileButton(r.file_path, r.file_name, 'Download') : '') +
-          '<button type="button" class="text-button res-delete">Remove</button></div></article>';
-      }).join('') : '<p class="empty">Nothing shared yet.</p>';
+      $('res-folders').innerHTML = Library.folders().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+      if (!D.resources.length) $('res-share').open = true;
+      Library.render($('staff-resources'), true);
     },
 
     intros: function (root) { Intros.render(root); },
@@ -2464,13 +2587,14 @@
   $('res-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var form = e.target;
-    var title = $('res-title-input').value.trim(), file = $('res-file').files[0];
+    var title = $('res-title-input').value.trim(), file = $('res-file').files[0], folder = Library.clean($('res-folder').value);
     if (!title || !file) return say(form, 'Add a title and choose a file.', 'error');
     busy(form, true); say(form, 'Uploading…');
     client.from('resources').insert({
       subject: $('res-subject').value, title: title,
       description: $('res-description').value.trim(),
       student_id: $('res-student').value || null,
+      folder: folder,
     }).select().single().then(function (res) {
       var r = check(res);
       return upload('resources/' + r.id + '/' + safeFileName(file.name), file).then(function (path) {
@@ -2479,7 +2603,8 @@
     }).then(function () {
       busy(form, false);
       form.reset();
-      say(form, 'Shared.', 'success');
+      say(form, 'Shared' + (folder ? ' into ' + folder.split('/').join(' / ') : '') + '.', 'success');
+      Library.open(folder);
       return refresh();
     }).catch(function (err) {
       busy(form, false);

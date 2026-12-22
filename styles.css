@@ -1331,3 +1331,33 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 #hw-add-mine { justify-self: start; }
 /* The form card hides overflow, so the list opens in place and pushes the form down */
 .picker-options { position: static; margin-top: 0.4rem; box-shadow: none; }
+
+/* Resources: folders, a path at the top, and search */
+.share-box { margin-bottom: 1.5rem; }
+.share-box .form { margin-top: 1rem; }
+.lib { display: grid; gap: 1rem; }
+.lib-bar { display: flex; gap: 0.6rem; align-items: center; }
+.lib-search { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 1rem 0 2.5rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8a90' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 0.9rem center / 1.1rem no-repeat; color: var(--ink); font: inherit; }
+.lib-search:focus { outline: none; border-color: var(--brand); }
+.lib-body { display: grid; gap: 1rem; }
+.lib-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; font-size: 0.95rem; }
+.lib-crumbs button:not(.text-button) { background: none; border: 0; padding: 0.15rem 0.2rem; color: var(--brand); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.lib-crumbs button[aria-current="page"] { color: var(--ink); font-weight: 600; text-decoration: none; cursor: default; }
+.lib-crumbs span { color: var(--ink-2); }
+.lib-rename { margin-left: auto; font-size: 0.875rem; }
+.lib-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.6rem; }
+.lib-folder { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 0.75rem; align-items: center; text-align: left; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.lib-folder:hover { border-color: var(--brand); }
+.lib-icon { grid-row: 1 / 3; width: 1.6rem; height: 1.6rem; background: var(--brand); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.lib-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-chip { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 0.15rem 0.65rem; color: var(--ink-2); font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.lib-chip:hover { border-color: var(--brand); color: var(--ink); }
+.lib-count { margin: 0; }
+.lib-move { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 0.9rem; padding: 0.9rem 1.1rem; border: 1px dashed var(--brand); border-radius: 12px; }
+.lib-move label { display: grid; gap: 0.35rem; flex: 1; min-width: 12rem; font-size: 0.9rem; }
+.lib-move input { min-height: 2.5rem; padding: 0 0.8rem; border-radius: 10px; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink); font: inherit; }
+@media (max-width: 560px) {
+  .res-card { flex-direction: column; align-items: stretch; }
+  .res-actions { flex-wrap: wrap; }
+  .lib-folders { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

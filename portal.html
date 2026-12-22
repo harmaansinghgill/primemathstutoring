@@ -274,41 +274,45 @@
       </div>
 
       <div class="app-panel" id="t-resources" hidden>
-        <div class="portal-grid portal-grid-wide">
-          <div class="window">
-            <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Share a resource</span></div>
-            <form class="form" id="res-form" novalidate>
-              <div class="field-row">
-                <div class="field">
-                  <label for="res-subject">Subject</label>
-                  <select id="res-subject" required></select>
-                </div>
-                <div class="field">
-                  <label for="res-student">Who can see it</label>
-                  <select id="res-student"></select>
-                </div>
+        <details class="portal-note share-box" id="res-share">
+          <summary><h2>Share a file</h2></summary>
+          <form class="form" id="res-form" novalidate>
+            <div class="field-row">
+              <div class="field">
+                <label for="res-subject">Subject</label>
+                <select id="res-subject" required></select>
               </div>
+              <div class="field">
+                <label for="res-student">Who can see it</label>
+                <select id="res-student"></select>
+              </div>
+            </div>
+            <div class="field-row">
               <div class="field">
                 <label for="res-title-input">Title</label>
                 <input id="res-title-input" required placeholder="e.g. Lesson 4 slides: vectors">
               </div>
               <div class="field">
-                <label for="res-description">Description <span class="optional">Optional</span></label>
-                <textarea id="res-description" rows="2"></textarea>
+                <label for="res-folder">Folder <span class="optional">Optional</span></label>
+                <input id="res-folder" list="res-folders" autocomplete="off" placeholder="e.g. A level/Pure/Integration">
+                <datalist id="res-folders"></datalist>
               </div>
-              <div class="field">
-                <label for="res-file">File</label>
-                <input id="res-file" type="file" required>
-              </div>
-              <button class="btn btn-block" type="submit">Share</button>
-              <p class="form-status" role="status" aria-live="polite"></p>
-            </form>
-          </div>
-          <section aria-labelledby="res-list-title">
-            <h2 class="portal-section-title" id="res-list-title">Shared resources</h2>
-            <div id="staff-resources" class="stack"></div>
-          </section>
-        </div>
+            </div>
+            <div class="field">
+              <label for="res-description">Description <span class="optional">Optional</span></label>
+              <textarea id="res-description" rows="2"></textarea>
+            </div>
+            <div class="field">
+              <label for="res-file">File</label>
+              <input id="res-file" type="file" required>
+            </div>
+            <p class="portal-muted portal-small">Use / for a folder inside a folder. A new folder name makes a new folder.</p>
+            <button class="btn btn-block" type="submit">Share</button>
+            <p class="form-status" role="status" aria-live="polite"></p>
+          </form>
+        </details>
+        <div id="staff-resources"></div>
+      </div>
       </div>
 
       <div class="app-panel" id="t-lessons" hidden></div>

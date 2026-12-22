@@ -11,7 +11,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 - **Handing in**: PDFs or photos, a note for the tutor, and their self-mark score. They can add more files (for example, photos of their marking) or remove a wrong one until it's marked.
 - **Marks and feedback**: their own marking, the tutor's marking and the total.
 - **Comments** under each piece of homework, and a **Messages** tab for talking to their tutor, with photos and files.
-- **Resources**: slides, notes and the full guides.
+- **Resources**: slides, notes and the full guides, in folders, with a search box that looks through titles, descriptions and folder names.
 - **Can't make it?** on their next lesson card: pick the lesson, say why, and add a note. They're told straight away how much notice that is, and whether it could still be charged. They can undo it until the lesson starts.
 - **The bell** at the top: everything new, in one list.
 - **Settings**: which emails they get, and their password.
@@ -59,6 +59,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `payments.sql` | Part 8: paying for lessons. Prices, each family's Stripe details (only the last four digits), the lesson register and the charging schedule |
 | `functions/payments/` | The Edge Function that talks to Stripe |
 | `cancellations.sql` | Part 9: cancelling lessons. When they told us, why, and whether the tutor chose to charge it as a late cancellation |
+| `resource-folders.sql` | Part 10: folders for resources (each file has a folder path, like A level/Pure/Integration) |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
 
