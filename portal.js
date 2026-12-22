@@ -352,7 +352,7 @@
     setBadge('messages', unreadMessages());
     if (staff) {
       setBadge('marking', toMark().length);
-      setBadge('intros', Intros.upcoming().filter(function (b) { return b.tutor_id === me.id; }).length);
+      setBadge('intros', Intros.upcoming().filter(function (b) { return b.tutor_id === me.id || b.needs_cover; }).length);
     }
     else setBadge('homework', StudentViews.counts().todo);
   }
@@ -1502,6 +1502,23 @@
         '<p class="portal-muted portal-small">Each button opens WhatsApp with the message written for you. Check it, then press send.</p></div>';
     }
 
+    // --- Who's taking each call -------------------------------------------------------------------------
+    // Every booking goes to a free tutor automatically. Any tutor can then take a call, and the tutor
+    // it's with can ask the others to cover it. Google moves the invitation to whoever takes it.
+    function ownerHtml(b) {
+      var mine = b.tutor_id === me.id, who = firstName(nameOf(b.tutor_id));
+      if (b.needs_cover) {
+        return '<div class="intro-owner is-cover"><p><strong>' + (mine ? 'You\'ve asked the others to take this one.' : esc(who) + ' can\'t make this one. Can you take it?') + '</strong></p>' +
+          '<div class="intro-actions">' + (mine
+            ? '<button type="button" class="text-button" data-cover="off" data-id="' + esc(b.id) + '">Never mind, I\'ll do it</button>'
+            : '<button type="button" class="btn btn-small" data-take data-id="' + esc(b.id) + '">I\'ll take this one</button>') + '</div></div>';
+      }
+      return '<div class="intro-owner"><p class="portal-small">' + (mine ? '<strong>This one\'s yours.</strong>' : esc(who) + ' is doing this one.') + '</p>' +
+        '<div class="intro-actions">' + (mine
+          ? '<button type="button" class="text-button" data-cover="on" data-id="' + esc(b.id) + '">Can\'t make it? Ask the others</button>'
+          : '<button type="button" class="btn btn-small btn-ghost" data-take data-id="' + esc(b.id) + '">I\'ll take this one</button>') + '</div></div>';
+    }
+
     // --- Bookings -------------------------------------------------------------------------------------
     function bookingCard(b) {
       var past = new Date(b.ends_at).getTime() < Date.now();
@@ -1511,7 +1528,7 @@
         ['Parent', b.parent_name], ['Email', b.email], ['Phone', b.phone],
       ].filter(function (f) { return f[1]; });
       var statusText = { booked: past ? 'Needs an update' : 'Booked', done: 'Done', cancelled: 'Cancelled', no_show: 'No show' }[b.status];
-      return '<article class="hw-card intro-card' + (b.status !== 'booked' ? ' is-closed' : '') + '" data-id="' + esc(b.id) + '">' +
+      return '<article class="hw-card intro-card' + (b.status !== 'booked' ? ' is-closed' : '') + (b.status === 'booked' && !past && b.needs_cover ? ' is-cover' : '') + '" data-id="' + esc(b.id) + '">' +
         '<header><div><h3>' + esc(b.student_name) + '</h3><p class="intro-when">' + esc(whenText(b.starts_at)) + '</p>' +
         '<p class="portal-muted portal-small">' + (mine ? 'With you' : 'With ' + esc(nameOf(b.tutor_id))) + '</p></div>' +
         '<span class="chip-status' + (b.status === 'done' ? ' is-marked' : b.status === 'booked' && !past ? ' is-handed-in' : '') + '">' + esc(statusText) + '</span></header>' +
@@ -1519,6 +1536,7 @@
           var v = f[0] === 'Email' ? '<a href="mailto:' + esc(f[1]) + '">' + esc(f[1]) + '</a>' : f[0] === 'Phone' ? '<a href="tel:' + esc(f[1].replace(/[^\d+]/g, '')) + '">' + esc(f[1]) + '</a>' : esc(f[1]);
           return '<div><dt>' + f[0] + '</dt><dd>' + v + '</dd></div>';
         }).join('') + '</dl>' +
+        (b.status === 'booked' && !past && profileOf(b.tutor_id) ? ownerHtml(b) : '') +
         (b.notes ? '<p class="intro-notes"><strong>From the family:</strong> ' + multiline(b.notes) + '</p>' : '') +
         (b.status === 'booked' && !past ? (b.meet_link
           ? '<p><a class="btn btn-small" href="' + esc(b.meet_link) + '" target="_blank" rel="noopener">Open Google Meet</a></p>'
@@ -1535,11 +1553,19 @@
         '</div><p class="form-status" role="status" aria-live="polite"></p></form></article>';
     }
 
+    var whose = 'all';
     function bookingsHtml() {
-      var list = upcoming();
+      var list = upcoming().filter(function (b) { return whose === 'all' || b.tutor_id === me.id || b.needs_cover; });
+      // Calls someone else needs covering come first.
+      var ask = function (b) { return b.needs_cover && b.tutor_id !== me.id ? 1 : 0; };
+      list.sort(function (a, b) { return ask(b) - ask(a) || new Date(a.starts_at) - new Date(b.starts_at); });
+      var tutors = (D.profiles || []).filter(function (p) { return p.role === 'tutor' || p.role === 'admin'; }).length;
       var needs = (D.intros || []).filter(function (b) { return b.status === 'booked' && new Date(b.ends_at).getTime() <= Date.now(); });
       var older = (D.intros || []).filter(function (b) { return b.status !== 'booked'; }).reverse().slice(0, 20);
-      return '<h2 class="portal-section-title">Upcoming intro calls</h2><div class="stack">' +
+      return '<div class="lessons-head"><h2 class="portal-section-title">Upcoming intro calls</h2>' +
+        (tutors > 1 ? '<div class="seg" role="tablist" aria-label="Whose calls">' + [['all', 'Everyone\'s'], ['mine', 'Mine']].map(function (t) {
+          return '<button type="button" role="tab" data-whose="' + t[0] + '" aria-selected="' + (whose === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
+        '</div><div class="stack">' +
         (needs.length ? needs.map(bookingCard).join('') : '') +
         (list.length ? list.map(bookingCard).join('') : '<p class="empty">No intro calls booked yet. When a family books on the website, it shows here and you get a notification.</p>') +
         '</div>' +
@@ -1667,6 +1693,22 @@
       if (rm) {
         client.from('availability_rules').delete().eq('id', rm.dataset.rule).then(check).then(reloadHours)
           .then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+        return;
+      }
+
+      var wh = e.target.closest('[data-whose]');
+      if (wh) { whose = wh.dataset.whose; renderBookings(); return; }
+
+      var tk = e.target.closest('.intro-card [data-take]');
+      var cv = e.target.closest('.intro-card [data-cover]');
+      if (tk || cv) {
+        var el = tk || cv, bk = by(D.intros, 'id', el.dataset.id)[0];
+        if (!bk) return;
+        if (tk && !confirm('Take ' + firstName(bk.student_name) + '\'s intro call on ' + whenText(bk.starts_at) + '?\n\nIt moves to you, ' + firstName(nameOf(bk.tutor_id)) + ' is told, and Google sends the family an updated invitation with your name (same Meet link).')) return;
+        if (cv && cv.dataset.cover === 'on' && !confirm('Ask the other tutors to take ' + firstName(bk.student_name) + '\'s call? They all get a notification. It stays with you until someone takes it.')) return;
+        el.disabled = true;
+        (tk ? client.rpc('take_intro', { p_id: bk.id }) : client.rpc('ask_cover_intro', { p_id: bk.id, p_on: cv.dataset.cover === 'on' }))
+          .then(check).then(refresh).catch(function (err) { el.disabled = false; alert(friendly(err)); });
         return;
       }
 

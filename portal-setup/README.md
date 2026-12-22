@@ -51,11 +51,19 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `intro-bookings.sql` | Part 4: booking free intro calls. Tutors' hours, bookings, and the two things the booking page is allowed to do: list free times, and book one |
 | `google-meet.sql` | Part 5: weekly lessons and automatic Google Meet links (the connection, the lessons table, the two-minute check) |
 | `functions/google-meet/` | The Edge Function that talks to Google Calendar |
+| `intro-handover.sql` | Part 7: tutors share out intro calls (take a call, or ask the others to cover one) |
 | `intro-reminders.sql` | Part 6: fewer no-shows. Notes which WhatsApp reminders have been sent, and when the family's intro emails are due |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
 
 The security rules mean each student only ever sees their own homework, work, messages and notifications. Students can't mark their own work, change a mark, or read anyone else's conversation, and only tutors can read tutor notes.
+
+## Who takes each intro call
+
+Every booking goes to a free tutor straight away (whoever has had the fewest intros lately), so no call is ever left with nobody. In the **Intro calls** tab every tutor sees everyone's calls (or just their own, with the **Mine** button), and each card says whose it is:
+
+- **I'll take this one:** any tutor can take a call. It moves to them, the tutor it was with gets a notification, and within two minutes Google sends the family an updated invitation with the new tutor's name. The Meet link stays the same.
+- **Can't make it? Ask the others:** the tutor it's with flags it. Every other tutor gets a notification, and the call goes to the top of their list marked "Can you take it?". It stays with the first tutor until someone takes it.
 
 ## Fewer no-shows at intro calls
 

@@ -113,22 +113,40 @@ const people = (...emails: (string | null | undefined)[]) =>
   [...new Set(emails.map((e) => (e || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].map((email) => ({ email }));
 
 // ---- Intro calls -----------------------------------------------------------------------------------
+const introDescription = (tutorFirst: string) =>
+  `Your free 20 to 30 minute intro call with ${tutorFirst} from Prime Maths Tutoring.\n\n` +
+  `Please click Yes on this invitation so we know you're coming.\n\n` +
+  `Join with the Google Meet link in this invitation, from a laptop or tablet if you can, with a pen and paper ready.\n\n` +
+  `Can't make it? Email hello@primemathstutoring.co.uk and we'll find another time.`;
+
 async function introEvent(g: { token: string; calendar: string }, b: any) {
   const tutorFirst = first(b.tutor_name) || 'your tutor';
   const ev = await createWithMeet(g, {
     summary: `Free intro call: ${first(b.student_name) || 'new student'} with Prime Maths Tutoring`,
-    description: `Your free 20 to 30 minute intro call with ${tutorFirst} from Prime Maths Tutoring.\n\n` +
-      `Please click Yes on this invitation so we know you're coming.\n\n` +
-      `Join with the Google Meet link in this invitation, from a laptop or tablet if you can, with a pen and paper ready.\n\n` +
-      `Can't make it? Email hello@primemathstutoring.co.uk and we'll find another time.`,
+    description: introDescription(tutorFirst),
     start: { dateTime: new Date(b.starts_at).toISOString(), timeZone: TZ },
     end: { dateTime: new Date(b.ends_at).toISOString(), timeZone: TZ },
     attendees: people(b.email, b.tutor_email),
     guestsCanModify: false, guestsCanInviteOthers: false,
     reminders: { useDefault: false, overrides: [{ method: 'email', minutes: 24 * 60 }, { method: 'popup', minutes: 15 }] },
   }, 'intro-' + b.id);
-  await sql`update public.intro_bookings set calendar_event_id = ${ev.id}, meet_link = ${ev.link || ''}, meet_error = null where id = ${b.id}`;
+  await sql`update public.intro_bookings set calendar_event_id = ${ev.id}, calendar_tutor_id = ${b.tutor_id}, meet_link = ${ev.link || ''}, meet_error = null where id = ${b.id}`;
   return ev.link;
+}
+
+// A call taken by another tutor: swap the tutor on the invitation (Google tells everyone; same Meet link).
+async function moveIntro(g: { token: string; calendar: string }, b: any) {
+  const path = '/' + encodeURIComponent(b.calendar_event_id);
+  const ev = await gcal(g, 'GET', path);
+  // Keep the family exactly as they are (so their Yes still counts); swap in the new tutor.
+  const family = (b.email || '').trim().toLowerCase();
+  const kept = (ev?.attendees || []).filter((a: any) => (a.email || '').toLowerCase() === family);
+  const attendees = [...kept, ...people(kept.length ? null : b.email, b.tutor_email)];
+  await gcal(g, 'PATCH', path + '?sendUpdates=all', {
+    description: introDescription(first(b.tutor_name) || 'your tutor'),
+    attendees,
+  });
+  await sql`update public.intro_bookings set calendar_tutor_id = ${b.tutor_id}, meet_error = null where id = ${b.id}`;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -195,11 +213,26 @@ async function syncLesson(g: { token: string; calendar: string }, l: any) {
 async function syncAll() {
   const g = await accessToken();
   if (!g) return { connected: false };
-  const done = { intros: 0, cancelled: 0, lessons: 0, errors: [] as string[] };
+  const done = { intros: 0, moved: 0, cancelled: 0, lessons: 0, errors: [] as string[] };
 
   for (const b of await introRows(sql``)) {
     try { await introEvent(g, b); done.intros++; }
     catch (e) { done.errors.push('intro ' + b.id + ': ' + (e as Error).message); await sql`update public.intro_bookings set meet_error = ${(e as Error).message} where id = ${b.id}`; }
+  }
+  const moved = await sql`select i.*, t.email as tutor_email, t.full_name as tutor_name
+    from public.intro_bookings i join public.profiles t on t.id = i.tutor_id
+    where i.status = 'booked' and i.starts_at > now() and i.calendar_event_id is not null
+      and i.calendar_tutor_id is distinct from i.tutor_id
+    order by i.starts_at limit 25`;
+  for (const b of moved) {
+    try { await moveIntro(g, b); done.moved++; }
+    catch (e) {
+      const msg = (e as Error).message;
+      done.errors.push('move ' + b.id + ': ' + msg);
+      // The invitation was deleted in Google: make a fresh one next time round.
+      if (/Google Calendar (404|410)/.test(msg)) await sql`update public.intro_bookings set calendar_event_id = null, calendar_claimed_at = null where id = ${b.id}`;
+      else await sql`update public.intro_bookings set meet_error = ${msg} where id = ${b.id}`;
+    }
   }
   const cancelled = await sql`select id, calendar_event_id from public.intro_bookings
     where status = 'cancelled' and calendar_event_id is not null and starts_at > now() - interval '1 day' limit 25`;
