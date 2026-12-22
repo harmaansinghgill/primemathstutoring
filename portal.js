@@ -1474,6 +1474,7 @@
         return hi + ', it\'s ' + meName + ' from Prime Maths Tutoring. Thanks for booking ' + child + '\'s free intro call ' + withWho +
           ' on ' + dayLabel(p.key, true) + ' at ' + clock(p.mins) + ' (UK time).\n\n' +
           'It\'s 20 to 30 minutes on Google Meet, ideally on a laptop or tablet with a pen and paper ready.' + link +
+          '\n\nYou\'ll also have a Google Calendar invitation by email. If you can\'t see it, please check your junk folder and mark it as not junk, so our emails reach you.' +
           '\n\nCould you reply YES to confirm? If the time doesn\'t work any more, just let me know and we\'ll find another.';
       }
       if (kind === 'reminder') {
