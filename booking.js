@@ -245,6 +245,15 @@
     reveal(thanks);
   }
 
+  function meetLink(id) {
+    if (!id) return Promise.resolve(null);
+    var timer = new Promise(function (res) { setTimeout(function () { res(null); }, 8000); });
+    var ask = fetch(SUPABASE_URL + '/functions/v1/google-meet', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'intro', id: id })
+    }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) { return (d && d.meet_link) || null; }).catch(function () { return null; });
+    return Promise.race([ask, timer]);
+  }
+
   // Called by site.js once the details form is filled in correctly.
   function submit(fields) {
     if (busy) return;
@@ -268,8 +277,14 @@
     } }).then(function (result) {
       // A copy to the inbox as well, so nothing is missed.
       sendToInbox(fields, { subject: 'Intro booked: ' + longWhen(when), when: longWhen(when) + ' (UK time)' }).catch(function () {});
-      busy = false; els.submit.disabled = false;
-      showBooked(fields, when, result);
+      say(els.formStatus, 'Booked. Making your Google Meet link…');
+      // Ask for this call's own Google Meet link (made on the school calendar). If it's slow or Google
+      // isn't connected, fall back to the tutor's own link, or to emailing it.
+      return meetLink(result && result.id).then(function (link) {
+        if (link) result.meet_link = link;
+        busy = false; els.submit.disabled = false;
+        showBooked(fields, when, result);
+      });
     }).catch(function (err) {
       busy = false; els.submit.disabled = false;
       if (err.code === 'P0002') {

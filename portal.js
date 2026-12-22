@@ -102,7 +102,7 @@
     var q = new URLSearchParams(location.search);
     if (!q.get('go')) return null;
     history.replaceState(null, '', location.pathname);
-    return { tab: q.get('go'), hw: q.get('hw'), student: q.get('s') };
+    return { tab: q.get('go'), hw: q.get('hw'), student: q.get('s'), google: q.get('google') };
   })();
   var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   var me = null;          // the logged-in person's profile
@@ -185,7 +185,12 @@
       client.from('tutor_settings').select('*').eq('tutor_id', me.id)
     );
     else q.push(client.rpc('staff_names'));
-    return Promise.all(q).then(function (r) {
+    var extra = Promise.all([
+      client.from('lessons').select('*').order('created_at', { ascending: true }),
+      staff ? client.rpc('google_meet_status') : Promise.resolve({ data: null }),
+    ]);
+    return Promise.all([Promise.all(q), extra]).then(function (all) {
+      var r = all[0];
       var answers = {};
       check(r[2]).forEach(function (a) { answers[a.homework_id] = a; });
       D = {
@@ -203,6 +208,8 @@
       } else {
         D.staffNames = check(r[8]) || [];
       }
+      D.lessons = all[1][0].error ? [] : all[1][0].data;
+      D.meet = all[1][1].data || { connected: false };
     });
   }
 
@@ -297,6 +304,7 @@
     if (t.tab === 'marking' && staff) { openTab('marking'); return; }
     if (t.tab === 'settings') { openTab('settings'); return; }
     if (t.tab === 'intros' && staff) { openTab('intros'); return; }
+    if (t.tab === 'lessons' && staff) { if (t.google) Lessons.setFlash(t.google); openTab('lessons'); return; }
     if (t.hw) {
       if (!staff) {
         var s = submissionFor(t.hw, me.id);
@@ -450,6 +458,7 @@
       live = client.channel('pmt-' + me.id)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + me.id }, liveSoon)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, liveSoon)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'lessons' }, liveSoon)
         .subscribe();
     } catch (e) { live = null; }
     poll = setInterval(function () { if (!document.hidden) liveSoon(); }, 60000);
@@ -768,7 +777,7 @@
     homework: function (root) {
       var subjects = (me.subjects || []);
       if (!subjects.length && !D.homework.length) {
-        root.innerHTML = '<p class="empty">Your tutor hasn\'t added your subjects yet. Your homework will appear here.</p>';
+        root.innerHTML = StudentViews.nextLesson() + '<p class="empty">Your tutor hasn\'t added your subjects yet. Your homework will appear here.</p>';
         return;
       }
       var c = StudentViews.counts();
@@ -781,7 +790,7 @@
       else list.sort(function (a, b) { return String(submissionFor(b.id, me.id).marked_at).localeCompare(String(submissionFor(a.id, me.id).marked_at)); });
       var subjectsUsed = SUBJECTS.filter(function (s) { return D.homework.some(function (h) { return h.subject === s.id; }); });
       var empty = { todo: 'Nothing to do. Nice work.', handed: 'Nothing waiting to be marked.', marked: 'Nothing marked yet.' }[f];
-      root.innerHTML = '<div class="toolbar">' +
+      root.innerHTML = StudentViews.nextLesson() + '<div class="toolbar">' +
         '<div class="seg" role="tablist" aria-label="Show">' +
           [['todo', 'To do', c.todo], ['handed', 'Handed in', c.handed], ['marked', 'Marked', c.marked]].map(function (t) {
             return '<button type="button" role="tab" data-filter="' + t[0] + '" aria-selected="' + (t[0] === f) + '">' + t[1] + ' <span class="seg-count">' + t[2] + '</span></button>';
@@ -795,6 +804,18 @@
       });
       var sel = root.querySelector('#hw-subject-filter');
       if (sel) sel.addEventListener('change', function () { HwFilter.subject = sel.value; renderTab('homework'); });
+    },
+
+    // The next weekly lesson, with its Google Meet button, at the top of the homework tab.
+    nextLesson: function () {
+      var next = Lessons.coming(D.lessons || [])[0];
+      if (!next) return '';
+      var l = next.l, start = next.start;
+      return '<div class="next-lesson' + (next.live ? ' is-live' : '') + '"><div><p class="next-lesson-label">' + (next.live ? 'Your lesson is starting' : 'Your next lesson') + '</p>' +
+        '<p class="next-lesson-when">' + esc(next.live ? 'Now' : Lessons.dayLabel(next.key)) + ', ' + esc(Lessons.clock(start)) + ' to ' + esc(Lessons.clock(start + l.minutes)) + '</p>' +
+        '<p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOf(l.tutor_id)) + ' &middot; same link every week</p></div>' +
+        (l.meet_link ? '<a class="btn btn-join" href="' + esc(l.meet_link) + '" target="_blank" rel="noopener">Join on Google Meet</a>'
+          : '<p class="portal-muted portal-small">Your Google Meet link will appear here.</p>') + '</div>';
     },
 
     card: function (h) {
@@ -1142,6 +1163,8 @@
 
     intros: function (root) { Intros.render(root); },
 
+    lessons: function (root) { Lessons.render(root); },
+
     settings: function (root) {
       root.innerHTML = settingsHtml([
         ['email_handed_in', 'A student hands in work', 'So you know there\'s something to mark'],
@@ -1150,6 +1173,218 @@
       ]);
     },
   };
+
+  // --- Weekly lessons and Google Meet (tutors) --------------------------------------------------------
+  // Every tutor can see and set up every student's weekly lesson. Once an admin connects Google, each
+  // lesson gets a calendar invitation with its own Google Meet link (the google-meet Edge Function).
+  var Lessons = (function () {
+    var TZ = 'Europe/London';
+    var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var ORDER = [1, 2, 3, 4, 5, 6, 0];
+    var root = null, who = 'mine', editing = null, flash = null;
+
+    function ukNow() {
+      var o = {};
+      new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(new Date()).forEach(function (p) { o[p.type] = p.value; });
+      return { key: o.year + '-' + o.month + '-' + o.day, mins: (+o.hour) * 60 + (+o.minute) };
+    }
+    function keyDate(key) { var a = key.split('-'); return new Date(Date.UTC(+a[0], a[1] - 1, +a[2], 12)); }
+    function addDays(key, n) { var d = keyDate(key); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+    function dow(key) { return keyDate(key).getUTCDay(); }
+    function toMins(t) { var a = String(t).split(':'); return (+a[0]) * 60 + (+a[1]); }
+    function clock(mins) { mins = ((mins % 1440) + 1440) % 1440; var h = Math.floor(mins / 60), m = mins % 60; return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? 'am' : 'pm'); }
+    function dayLabel(key, short) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: short ? 'short' : 'long', day: 'numeric', month: 'short' }).format(keyDate(key)); }
+    function nameOfP(id) { var p = profileOf(id); return p ? (p.full_name || p.email) : 'Someone'; }
+    function lengthText(m) { return m % 60 ? (m >= 60 ? Math.floor(m / 60) + 'h ' : '') + (m % 60) + ' min' : (m / 60) + (m === 60 ? ' hour' : ' hours'); }
+    function active() { return (D.lessons || []).filter(function (l) { return l.status === 'active'; }); }
+
+    // The next 7 days of lessons, in UK time
+    function coming(list) {
+      var now = ukNow(), out = [];
+      for (var i = 0; i < 7; i++) {
+        var key = addDays(now.key, i);
+        list.forEach(function (l) {
+          if (l.status !== 'active' || l.weekday !== dow(key) || key < l.starts_on) return;
+          var s = toMins(l.start_time), e = s + l.minutes;
+          if (i === 0 && e <= now.mins) return;
+          out.push({ l: l, key: key, start: s, live: i === 0 && s - 10 <= now.mins && now.mins < e });
+        });
+      }
+      return out.sort(function (a, b) { return a.key === b.key ? a.start - b.start : a.key < b.key ? -1 : 1; });
+    }
+    function joinHtml(l, big) {
+      if (l.meet_link) return '<a class="btn ' + (big ? '' : 'btn-small ') + 'btn-join" href="' + esc(l.meet_link) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
+      if (l.sync_error) return '<span class="lesson-flag is-error" title="' + esc(l.sync_error) + '">Meet link failed. It will try again.</span>';
+      return '<span class="lesson-flag">' + (D.meet && D.meet.connected ? 'Meet link on its way' : 'No Meet link yet') + '</span>';
+    }
+
+    function googleHtml() {
+      var m = D.meet || { connected: false }, admin = me.role === 'admin';
+      var msg = flash ? '<p class="form-status is-' + (flash[1] || 'success') + '">' + esc(flash[0]) + '</p>' : '';
+      if (m.connected && !m.error) {
+        return '<div class="google-card is-on"><div><p class="google-title">Google Meet is connected</p>' +
+          '<p class="portal-muted portal-small">Lessons and intro calls go on ' + esc(m.email || 'the connected Google account') + '\'s calendar, each with its own Meet link. Google emails the invitations.</p>' + msg + '</div>' +
+          '<div class="google-actions"><button type="button" class="btn btn-small btn-ghost" data-meet="sync">Check for changes now</button>' +
+          (admin ? '<button type="button" class="text-button" data-meet="disconnect">Disconnect</button>' : '') + '</div></div>';
+      }
+      return '<div class="google-card' + (m.error ? ' is-error' : '') + '"><div><p class="google-title">' + (m.error ? 'Google Meet needs reconnecting' : 'Connect Google for automatic Meet links') + '</p>' +
+        '<p class="portal-muted portal-small">' + (m.error ? esc(m.error) : 'Once connected, every weekly lesson and every intro call gets its own Google Meet link and a calendar invitation, automatically.') + '</p>' + msg + '</div>' +
+        '<div class="google-actions">' + (admin ? '<button type="button" class="btn btn-small" data-meet="connect">' + (m.error ? 'Reconnect Google' : 'Connect Google') + '</button>'
+          : '<span class="portal-muted portal-small">An admin connects this.</span>') + '</div></div>';
+    }
+
+    function comingHtml() {
+      var list = active().filter(function (l) { return who === 'all' || l.tutor_id === me.id; });
+      var rows = coming(list);
+      return '<div class="lessons-head"><h2 class="portal-section-title">Next 7 days</h2>' +
+        '<div class="seg" role="tablist" aria-label="Whose lessons">' + [['mine', 'Mine'], ['all', 'Everyone\'s']].map(function (t) {
+          return '<button type="button" role="tab" data-who="' + t[0] + '" aria-selected="' + (who === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>' +
+        (rows.length ? '<ul class="lesson-list">' + rows.map(function (r) {
+          var l = r.l;
+          return '<li class="lesson-row' + (r.live ? ' is-live' : '') + '"><div class="lesson-when"><strong>' + (r.live ? 'Now' : esc(dayLabel(r.key, true))) + '</strong><span>' +
+            esc(clock(r.start)) + ' to ' + esc(clock(r.start + l.minutes)) + '</span></div>' +
+            '<div class="lesson-who"><strong>' + esc(nameOfP(l.student_id)) + '</strong><span class="portal-muted portal-small">' + esc(l.subject || 'Maths') +
+            (who === 'all' ? ' &middot; ' + esc(nameOfP(l.tutor_id)) : '') + '</span></div>' + joinHtml(l) + '</li>';
+        }).join('') + '</ul>' : '<p class="empty">' + (who === 'mine' ? 'No lessons of yours in the next 7 days.' : 'No lessons in the next 7 days.') + '</p>');
+    }
+
+    function formHtml(l) {
+      var studs = students(), tutors = staffList();
+      var now = ukNow();
+      var opt = function (v, label, sel) { return '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+      var key = l ? 'edit-' + l.id : 'new';
+      return ('<form class="lesson-form" data-id="' + (l ? esc(l.id) : '') + '"><div class="field-row">' +
+        '<div class="field"><label for="lf-student-' + key + '">Student</label><select id="lf-student-' + key + '" name="student" required' + (l ? ' disabled' : '') + '><option value="">Choose…</option>' +
+          studs.map(function (p) { return opt(p.id, p.full_name || p.email, l && l.student_id === p.id); }).join('') + '</select></div>' +
+        '<div class="field"><label for="lf-subject-' + key + '">Subject</label><select id="lf-subject-' + key + '" name="subject">' +
+          SUBJECTS.map(function (x) { return opt(x.name, x.name, l ? l.subject === x.name : x.id === 'maths'); }).join('') + '</select></div></div>' +
+        '<div class="field-row"><div class="field"><label for="lf-day-' + key + '">Day</label><select id="lf-day-' + key + '" name="day">' +
+          ORDER.map(function (d) { return opt(d, DAYS[d], l ? l.weekday === d : d === 3); }).join('') + '</select></div>' +
+        '<div class="field"><label for="lf-time-' + key + '">Time (UK)</label><input id="lf-time-' + key + '" name="time" type="time" step="900" required value="' + (l ? esc(String(l.start_time).slice(0, 5)) : '17:00') + '"></div></div>' +
+        '<div class="field-row"><div class="field"><label for="lf-len-' + key + '">Length</label><select id="lf-len-' + key + '" name="minutes">' +
+          [45, 60, 90, 120].map(function (m) { return opt(m, lengthText(m), l ? l.minutes === m : m === 60); }).join('') + '</select></div>' +
+        '<div class="field"><label for="lf-tutor-' + key + '">Tutor</label><select id="lf-tutor-' + key + '" name="tutor">' +
+          tutors.map(function (t) { return opt(t.id, t.full_name || t.email, l ? l.tutor_id === t.id : t.id === me.id); }).join('') + '</select></div></div>' +
+        '<div class="field"><label for="lf-from-' + key + '">First lesson on or after</label><input id="lf-from-' + key + '" name="from" type="date" required min="' + (l ? '' : now.key) + '" value="' + esc(l ? l.starts_on : now.key) + '"></div>' +
+        '<div class="lesson-form-actions"><button class="btn btn-small" type="submit">' + (l ? 'Save changes' : 'Add weekly lesson') + '</button>' +
+          (l ? '<button type="button" class="text-button" data-cancel-edit>Cancel</button>' : '') + '</div>' +
+        '<p class="portal-muted portal-small">' + (l ? 'Everyone gets an updated invitation. The Meet link stays the same.' : 'The student' + ' (and their parent, if you\'ve added one) get a weekly calendar invitation with the Meet link.') + '</p>' +
+        '<p class="form-status" role="status" aria-live="polite"></p></form>').replace(/id="(lf-[^"]+)"/g, 'id="$1" data-keep="$1"');
+    }
+
+    function allHtml() {
+      var list = active().slice().sort(function (a, b) {
+        return ORDER.indexOf(a.weekday) - ORDER.indexOf(b.weekday) || toMins(a.start_time) - toMins(b.start_time);
+      });
+      var ended = (D.lessons || []).filter(function (l) { return l.status === 'ended'; });
+      return '<h2 class="portal-section-title">Weekly lessons <span class="portal-muted portal-small">' + list.length + '</span></h2>' +
+        (list.length ? '<div class="stack">' + list.map(function (l) {
+          if (editing === l.id) return '<div class="window lesson-card is-editing"><div class="form"><h3>' + esc(nameOfP(l.student_id)) + '</h3>' + formHtml(l) + '</div></div>';
+          var s = toMins(l.start_time);
+          return '<article class="window lesson-card" data-id="' + esc(l.id) + '"><div class="lesson-card-body">' +
+            '<div><h3>' + esc(nameOfP(l.student_id)) + '</h3><p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOfP(l.tutor_id)) + '</p></div>' +
+            '<p class="lesson-slot"><strong>' + DAYS[l.weekday] + 's</strong> ' + esc(clock(s)) + ' to ' + esc(clock(s + l.minutes)) +
+              (l.starts_on > ukNow().key ? '<span class="portal-muted portal-small"> &middot; from ' + esc(formatDate(l.starts_on)) + '</span>' : '') + '</p>' +
+            '<div class="lesson-card-actions">' + joinHtml(l) +
+              '<button type="button" class="text-button" data-edit="' + esc(l.id) + '">Change</button>' +
+              '<button type="button" class="text-button" data-end="' + esc(l.id) + '">Stop lessons</button></div></div></article>';
+        }).join('') + '</div>' : '<p class="empty">No weekly lessons yet. Add the first one below.</p>') +
+        (ended.length ? '<details class="recent" data-keep="lessons-ended"><summary><h2 class="portal-section-title">Stopped <span class="portal-muted portal-small">' + ended.length + '</span></h2></summary><ul class="lesson-ended">' +
+          ended.map(function (l) { return '<li>' + esc(nameOfP(l.student_id)) + ', ' + DAYS[l.weekday] + 's ' + esc(clock(toMins(l.start_time))) + ' with ' + esc(nameOfP(l.tutor_id)) +
+            (l.ended_on ? ' <span class="portal-muted portal-small">(stopped ' + esc(formatDate(l.ended_on)) + ')</span>' : '') + ' <button type="button" class="text-button" data-restart="' + esc(l.id) + '">Start again</button></li>'; }).join('') +
+          '</ul></details>' : '');
+    }
+
+    function render(r) {
+      root = r;
+      root.innerHTML = googleHtml() + '<div class="lessons-layout">' +
+        '<section class="lessons-coming" data-coming>' + comingHtml() + '</section>' +
+        '<section class="lessons-all"><div data-all>' + allHtml() + '</div>' +
+        '<details class="recent" data-keep="lessons-add"' + (active().length ? '' : ' open') + '><summary><h2 class="portal-section-title">Add a weekly lesson</h2></summary>' +
+          '<div class="window"><div class="form">' + formHtml(null) + '</div></div></details></section></div>';
+      flash = null;
+    }
+
+    function setFlash(result) {
+      var m = { connected: ['Google is connected. Meet links will be added within a couple of minutes.', 'success'],
+        cancelled: ['Google wasn\'t connected: the sign-in was cancelled.', 'error'],
+        norefresh: ['Google didn\'t give lasting access. Try again, and tick the calendar box when Google asks.', 'error'],
+        noscope: ['Google didn\'t give calendar access. Try again, and tick the box that lets Prime Maths Tutoring see and edit events.', 'error'],
+        error: ['Google wasn\'t connected. Please try again.', 'error'] }[result];
+      flash = m || null;
+    }
+
+    function meetCall(action) {
+      return client.functions.invoke('google-meet', { body: { action: action } }).then(function (res) {
+        if (res.error) {
+          return (res.error.context && res.error.context.json ? res.error.context.json() : Promise.resolve({})).catch(function () { return {}; })
+            .then(function (b) { throw new Error((b && b.error) || 'Something went wrong. Please try again.'); });
+        }
+        return res.data;
+      });
+    }
+    function reloadMeet() {
+      return Promise.all([client.from('lessons').select('*').order('created_at', { ascending: true }), client.rpc('google_meet_status')])
+        .then(function (r) { D.lessons = check(r[0]); D.meet = r[1].data || { connected: false }; });
+    }
+
+    document.addEventListener('click', function (e) {
+      if (!root || !root.contains(e.target)) return;
+      var w = e.target.closest('[data-who]');
+      if (w) { who = w.dataset.who; root.querySelector('[data-coming]').innerHTML = comingHtml(); return; }
+      var mb = e.target.closest('[data-meet]');
+      if (mb) {
+        var action = mb.dataset.meet;
+        if (action === 'disconnect' && !confirm('Disconnect Google? New lessons and intro calls won\'t get Meet links until it\'s connected again. Existing links keep working.')) return;
+        mb.disabled = true;
+        meetCall(action).then(function (data) {
+          if (action === 'connect') { location.href = data.url; return; }
+          flash = action === 'sync' ? [data && data.errors && data.errors.length ? 'Some updates failed: ' + data.errors[0] : 'Up to date.', data && data.errors && data.errors.length ? 'error' : 'success'] : ['Google disconnected.', 'success'];
+          return reloadMeet().then(function () { render(root); });
+        }).catch(function (err) { mb.disabled = false; flash = [err.message, 'error']; render(root); });
+        return;
+      }
+      var ed = e.target.closest('[data-edit]');
+      if (ed) { editing = ed.dataset.edit; root.querySelector('[data-all]').innerHTML = allHtml(); return; }
+      if (e.target.closest('[data-cancel-edit]')) { editing = null; root.querySelector('[data-all]').innerHTML = allHtml(); return; }
+      var en = e.target.closest('[data-end]');
+      if (en) {
+        if (!confirm('Stop these weekly lessons? Future lessons come off everyone\'s calendar. Past ones stay.')) return;
+        client.from('lessons').update({ status: 'ended', ended_on: ukNow().key }).eq('id', en.dataset.end).then(check)
+          .then(reloadMeet).then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+        return;
+      }
+      var rs = e.target.closest('[data-restart]');
+      if (rs) {
+        client.from('lessons').update({ status: 'active', ended_on: null, starts_on: ukNow().key }).eq('id', rs.dataset.restart).then(check)
+          .then(reloadMeet).then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+      }
+    });
+
+    document.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!root || !root.contains(form) || !form.classList.contains('lesson-form')) return;
+      e.preventDefault();
+      var f = form.elements, id = form.dataset.id;
+      var row = { subject: f.subject.value, weekday: +f.day.value, start_time: f.time.value, minutes: +f.minutes.value, tutor_id: f.tutor.value, starts_on: f.from.value };
+      if (!id && !f.student.value) return say(form, 'Choose a student.', 'error');
+      if (!row.start_time || !row.starts_on) return say(form, 'Add a time and a first date.', 'error');
+      var clash = active().some(function (l) {
+        return l.id !== id && l.tutor_id === row.tutor_id && l.weekday === row.weekday &&
+          toMins(l.start_time) < toMins(row.start_time) + row.minutes && toMins(row.start_time) < toMins(l.start_time) + l.minutes;
+      });
+      if (clash && !confirm('That tutor already has a lesson at that time. Add this one anyway?')) return;
+      say(form, 'Saving…');
+      var job = id ? client.from('lessons').update(row).eq('id', id)
+        : client.from('lessons').insert(Object.assign(row, { student_id: f.student.value }));
+      job.then(check).then(function () { editing = null; return reloadMeet(); })
+        .then(function () { render(root); })
+        .catch(function (err) { say(form, friendly(err), 'error'); });
+    });
+
+    return { render: render, setFlash: setFlash, coming: coming, clock: clock, dayLabel: dayLabel, toMins: toMins };
+  })();
 
   // --- Intro calls (tutors) ---------------------------------------------------------------------------
   // Booked intro calls, plus each tutor's own hours: a weekly pattern, and a week grid to close or add single slots.
@@ -1319,7 +1554,7 @@
         '<span><strong>Take intro calls</strong><span class="portal-muted portal-small">Untick to stop new bookings coming to you, for example on holiday.</span></span></label>' +
         '<div class="field"><label for="is-link">Your Google Meet link for intro calls <span class="optional">Optional</span></label>' +
         '<input id="is-link" type="url" placeholder="https://meet.google.com/abc-defg-hij" value="' + esc(s.intro_meet_link || '') + '" data-keep="is-link">' +
-        '<p class="portal-muted portal-small">Families see this straight after booking. Make one in Google Meet ("Create a meeting for later") and reuse it.</p></div>' +
+        '<p class="portal-muted portal-small">' + (D.meet && D.meet.connected ? 'Google Meet is connected, so every call gets its own link automatically. This one is only a backup.' : 'Families see this straight after booking. Make one in Google Meet ("Create a meeting for later") and reuse it. Once Google is connected (Lessons tab), every call gets its own link automatically.') + '</p></div>' +
         '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></form>';
     }
 

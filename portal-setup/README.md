@@ -48,6 +48,8 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `functions/send-emails/index.ts` | The email sender (a Supabase Edge Function) |
 | `email-schedule.sql` | Part 3: runs the email sender every couple of minutes, and the reminders every day |
 | `intro-bookings.sql` | Part 4: booking free intro calls. Tutors' hours, bookings, and the two things the booking page is allowed to do: list free times, and book one |
+| `google-meet.sql` | Part 5: weekly lessons and automatic Google Meet links (the connection, the lessons table, the two-minute check) |
+| `functions/google-meet/` | The Edge Function that talks to Google Calendar |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with weekday evenings (5pm to 9pm) and weekends (9am to 6pm), and change them in the Intro calls tab.
 
@@ -58,7 +60,7 @@ The security rules mean each student only ever sees their own homework, work, me
 You only need this if you ever start a new Supabase project. Everything is already done on the current one.
 
 1. **Create the project.** At supabase.com, click **New project**: name `prime-maths-tutoring`, region **London**, plan **Free**.
-2. **Add the database.** In **SQL Editor**, run `schema.sql`, then `messages-and-notifications.sql`, then `intro-bookings.sql`.
+2. **Add the database.** In **SQL Editor**, run `schema.sql`, then `messages-and-notifications.sql`, then `intro-bookings.sql`, then `google-meet.sql`.
 3. **Turn off public sign-ups.** **Authentication**, then **Sign In / Providers**: turn off "Allow new users to sign up".
 4. **Point emails back to the website.** **Authentication**, then **URL Configuration**: set the Site URL to `https://www.primemathstutoring.co.uk/portal`, and add the same address under Redirect URLs.
 5. **Make your own account.** **Authentication**, then **Users**, then **Add user**: your email, a password, and tick **Auto Confirm User**. Then run this in the SQL Editor:
@@ -102,6 +104,44 @@ update auth.users
 set encrypted_password = extensions.crypt('NewTempPassword1', extensions.gen_salt('bf'))
 where email = 'student@example.com';
 ```
+
+## Step 9: automatic Google Meet links
+
+Built and switched on in Supabase: `google-meet.sql` (part 5) and the `google-meet` Edge Function. It does
+nothing until a Google account is connected. Once one is:
+
+- every intro call gets its own Google Meet link and a calendar invitation (family and tutor), straight after booking;
+- every weekly lesson (Tutor area, **Lessons** tab) becomes a weekly calendar event with one Meet link that stays the
+  same every week, sent to the student, their parent (if added) and the tutor;
+- students see "Your next lesson" with a **Join on Google Meet** button at the top of their homework;
+- changing or stopping a lesson updates everyone's calendar; cancelling an intro call removes it.
+
+The connected Google account's calendar is the school calendar, so use the account you run lessons from.
+
+**One-off setup (about 15 minutes):**
+
+1. **Google Cloud project.** Go to console.cloud.google.com, signed in with that Google account. Create a project
+   called `Prime Maths Tutoring`.
+2. **Turn on the Calendar API.** APIs and Services, Library, search "Google Calendar API", Enable.
+3. **Consent screen.** Google Auth Platform (or OAuth consent screen): Get started. App name `Prime Maths Tutoring`,
+   support email your own, audience **External**, contact email your own. Then under **Data access**, add the scope
+   `.../auth/calendar.events`. Under **Audience**, press **Publish app** so it's "In production". (In "Testing" mode
+   Google cuts the connection after 7 days.) You don't need Google's verification: only you sign in.
+4. **The keys.** Clients (or Credentials), Create client, type **Web application**, name `Supabase`. Under
+   **Authorised redirect URIs** add exactly:
+   `https://ebakrrsdpwuhcdouiyep.supabase.co/functions/v1/google-meet`
+   Create it, and keep the window with the Client ID and Client secret open.
+5. **Put the keys in Supabase.** Supabase dashboard, Edge Functions, Secrets: add `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`. Never paste these anywhere else.
+6. **Connect.** Log in to the student area as an admin, open **Lessons**, press **Connect Google**, choose the account,
+   and allow calendar access. Google will warn "Google hasn't verified this app": press **Advanced**, then
+   **Go to Prime Maths Tutoring**. It's your own app, so this is expected.
+
+You're sent back to the Lessons tab with "Google Meet is connected". From then on the scheduler checks every two
+minutes, and **Check for changes now** does it straight away.
+
+If Google ever stops working (a password change can do it), the Lessons tab says "Google Meet needs reconnecting":
+press **Reconnect Google**.
 
 ## Adding a student after their intro call
 
