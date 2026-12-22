@@ -1,6 +1,6 @@
-// Booking page, step 2: pick a time for the free intro call.
+// Booking page: step 1, pick a time for the free intro call; step 2, the family's details; then it is booked.
 // Free times come from the student area database (Supabase). The website can only see which times are
-// free, never who is free or anyone else's booking. Picking a time books it straight away.
+// free, never who is free or anyone else's booking.
 (function () {
   'use strict';
 
@@ -13,55 +13,45 @@
   var step = document.getElementById('slot-step');
   if (!form || !step) return;
 
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var els = {
-    range: step.querySelector('[data-range]'),
-    prev: step.querySelector('[data-prev]'),
-    next: step.querySelector('[data-next]'),
-    days: step.querySelector('[data-days]'),
-    grid: step.querySelector('[data-grid]'),
-    chosen: step.querySelector('[data-chosen]'),
-    confirm: step.querySelector('[data-confirm]'),
-    back: step.querySelector('[data-back]'),
-    none: step.querySelector('[data-none]'),
-    status: step.querySelector('.form-status'),
-    title: document.querySelector('[data-step-title]')
+    soonest: $('[data-soonest]', step), soonestWhen: $('[data-soonest-when]', step),
+    range: $('[data-range]', step), prev: $('[data-prev]', step), next: $('[data-next]', step),
+    days: $('[data-days]', step), times: $('[data-times]', step),
+    chosen: $('[data-chosen]', step), cont: $('[data-continue]', step), none: $('[data-none]', step),
+    status: $('.form-status', step),
+    banner: $('[data-chosen-banner]', form), bannerLabel: $('[data-chosen-label]', form), bannerWhen: $('[data-chosen-when]', form),
+    change: $('[data-change]', form), submit: $('[data-submit]', form), formStatus: $('.form-status', form),
   };
 
-  var fields = null;      // the details from step 1
-  var slots = [];         // Date objects, sorted
-  var byDay = {};         // 'YYYY-MM-DD' (UK) -> [Date]
-  var dayKeys = [];       // every day in range, UK
-  var week = 0;           // which 7 day page
-  var selectedDay = null; // for phones
-  var chosen = null;      // Date
-  var busy = false;
+  var slots = [], byDay = {}, dayKeys = [], week = 0, day = null, chosen = null, noTime = false, busy = false, loaded = null;
 
+  // ---- Dates in UK time ----
   function parts(d, opts) {
     var out = {};
     new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: TZ }, opts)).formatToParts(d).forEach(function (p) { out[p.type] = p.value; });
     return out;
   }
-  function ukKey(d) {
-    var p = parts(d, { year: 'numeric', month: '2-digit', day: '2-digit' });
-    return p.year + '-' + p.month + '-' + p.day;
-  }
+  function ukKey(d) { var p = parts(d, { year: 'numeric', month: '2-digit', day: '2-digit' }); return p.year + '-' + p.month + '-' + p.day; }
+  function ukHour(d) { return +parts(d, { hour: '2-digit', hourCycle: 'h23' }).hour; }
   function time(d) {
     var p = parts(d, { hour: 'numeric', minute: '2-digit', hour12: true });
     return p.hour + ':' + p.minute + (p.dayPeriod || '').toLowerCase().replace(/\s|\./g, '');
   }
   function keyDate(key) { var a = key.split('-'); return new Date(Date.UTC(+a[0], a[1] - 1, +a[2], 12)); }
-  function dayName(key, long) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: long ? 'long' : 'short' }).format(keyDate(key)); }
+  function fmt(key, o) { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'UTC' }, o)).format(keyDate(key)); }
+  function dayName(key, long) { return fmt(key, { weekday: long ? 'long' : 'short' }); }
   function dayNum(key) { return String(+key.slice(8)); }
-  function monthName(key, long) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: long ? 'long' : 'short' }).format(keyDate(key)); }
-  function longWhen(d) {
-    var k = ukKey(d);
-    return dayName(k, true) + ' ' + dayNum(k) + ' ' + monthName(k, true) + ', ' + time(d);
+  function month(key, long) { return fmt(key, { month: long ? 'long' : 'short' }); }
+  function relative(key) {
+    var today = ukKey(new Date()), t = keyDate(today);
+    t.setUTCDate(t.getUTCDate() + 1);
+    return key === t.toISOString().slice(0, 10) ? 'Tomorrow' : '';
   }
+  function longWhen(d) { var k = ukKey(d); return dayName(k, true) + ' ' + dayNum(k) + ' ' + month(k, true) + ' at ' + time(d); }
+  function shortWhen(d) { var k = ukKey(d); return (relative(k) || dayName(k)) + ' ' + dayNum(k) + ' ' + month(k) + ', ' + time(d); }
 
-  function say(msg, kind) {
-    els.status.textContent = msg || '';
-    els.status.className = 'form-status' + (kind ? ' is-' + kind : '');
-  }
+  function say(el, msg, kind) { el.textContent = msg || ''; el.className = 'form-status' + (kind ? ' is-' + kind : ''); }
 
   function rpc(name, body) {
     return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
@@ -70,34 +60,30 @@
       body: JSON.stringify(body || {})
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (data) {
-        if (!r.ok) {
-          var e = new Error((data && data.message) || 'Something went wrong.');
-          e.code = data && data.code;
-          throw e;
-        }
+        if (!r.ok) { var e = new Error((data && data.message) || 'Something went wrong.'); e.code = data && data.code; throw e; }
         return data;
       });
     });
   }
 
+  // ---- Step 1: times ----
   function load() {
-    els.grid.innerHTML = '<p class="slot-empty">Loading free times…</p>';
-    els.days.innerHTML = '';
+    els.times.innerHTML = '<p class="slot-empty">Loading free times…</p>';
     return rpc('intro_slots', { p_days: DAYS }).then(function (rows) {
       slots = (rows || []).map(function (r) { return new Date(r.starts_at); });
       byDay = {};
       slots.forEach(function (d) { (byDay[ukKey(d)] = byDay[ukKey(d)] || []).push(d); });
       var today = ukKey(new Date());
       dayKeys = [];
-      for (var i = 0; i < DAYS; i++) {
-        var d = keyDate(today); d.setUTCDate(d.getUTCDate() + i);
-        dayKeys.push(d.toISOString().slice(0, 10));
-      }
-      // Start on the first week that has a free time.
-      var first = slots.length ? dayKeys.indexOf(ukKey(slots[0])) : 0;
-      week = Math.max(0, Math.floor(first / 7));
-      selectedDay = null;
+      for (var i = 0; i < DAYS; i++) { var d = keyDate(today); d.setUTCDate(d.getUTCDate() + i); dayKeys.push(d.toISOString().slice(0, 10)); }
+      if (chosen && !slots.some(function (s) { return s.getTime() === chosen.getTime(); })) chosen = null;
+      // Open on the day of the chosen time, or the first day with a free time.
+      var startKey = chosen ? ukKey(chosen) : (slots[0] ? ukKey(slots[0]) : dayKeys[0]);
+      week = Math.max(0, Math.floor(dayKeys.indexOf(startKey) / 7));
+      day = startKey;
       render();
+    }).catch(function () {
+      els.times.innerHTML = '<p class="slot-empty">We couldn\'t load the free times just now. Choose "None of these times work" below and we\'ll find a time with you.</p>';
     });
   }
 
@@ -106,192 +92,195 @@
     var pages = Math.ceil(dayKeys.length / 7);
     els.prev.disabled = week === 0;
     els.next.disabled = week >= pages - 1;
-    els.range.textContent = dayName(keys[0]) + ' ' + dayNum(keys[0]) + ' ' + monthName(keys[0]) + ' to ' +
-      dayName(keys[keys.length - 1]) + ' ' + dayNum(keys[keys.length - 1]) + ' ' + monthName(keys[keys.length - 1]);
-    if (!selectedDay || keys.indexOf(selectedDay) < 0) {
-      selectedDay = keys.filter(function (k) { return (byDay[k] || []).length; })[0] || keys[0];
-    }
+    var a = keys[0], b = keys[keys.length - 1];
+    els.range.textContent = month(a) === month(b) ? dayNum(a) + ' to ' + dayNum(b) + ' ' + month(a, true) : dayNum(a) + ' ' + month(a) + ' to ' + dayNum(b) + ' ' + month(b);
+    if (keys.indexOf(day) < 0) day = keys.filter(function (k) { return (byDay[k] || []).length; })[0] || keys[0];
+
+    // Soonest available, as a one-tap shortcut
+    if (slots.length) { els.soonest.hidden = false; els.soonestWhen.textContent = shortWhen(slots[0]); } else els.soonest.hidden = true;
 
     els.days.innerHTML = '';
-    els.grid.innerHTML = '';
     keys.forEach(function (k) {
-      var free = byDay[k] || [];
-      var chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'slot-day' + (k === selectedDay ? ' is-selected' : '');
-      chip.disabled = !free.length;
-      chip.setAttribute('aria-pressed', k === selectedDay ? 'true' : 'false');
-      chip.innerHTML = '<span class="slot-dow"></span><span class="slot-num"></span>';
-      chip.firstChild.textContent = dayName(k);
-      chip.lastChild.textContent = dayNum(k);
-      chip.addEventListener('click', function () { selectedDay = k; render(); });
-      els.days.appendChild(chip);
-
-      var col = document.createElement('div');
-      col.className = 'slot-col' + (k === selectedDay ? ' is-selected' : '');
-      col.setAttribute('role', 'group');
-      col.setAttribute('aria-label', dayName(k, true) + ' ' + dayNum(k) + ' ' + monthName(k, true));
-      var head = document.createElement('p');
-      head.className = 'slot-head';
-      head.innerHTML = '<span></span> <strong></strong>';
-      head.firstChild.textContent = dayName(k);
-      head.lastChild.textContent = dayNum(k) + ' ' + monthName(k);
-      col.appendChild(head);
-      if (!free.length) {
-        var none = document.createElement('p');
-        none.className = 'slot-none';
-        none.textContent = 'No times';
-        col.appendChild(none);
-      }
-      free.forEach(function (d) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'slot';
-        var on = chosen && chosen.getTime() === d.getTime();
-        if (on) b.classList.add('is-chosen');
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.textContent = time(d);
-        b.setAttribute('aria-label', longWhen(d));
-        b.addEventListener('click', function () { chosen = d; say(''); render(); });
-        col.appendChild(b);
-      });
-      els.grid.appendChild(col);
+      var n = (byDay[k] || []).length;
+      var b2 = document.createElement('button');
+      b2.type = 'button';
+      b2.className = 'slot-day' + (k === day ? ' is-selected' : '') + (chosen && ukKey(chosen) === k ? ' has-chosen' : '');
+      b2.disabled = !n;
+      b2.setAttribute('aria-pressed', k === day ? 'true' : 'false');
+      b2.setAttribute('aria-label', dayName(k, true) + ' ' + dayNum(k) + ' ' + month(k, true) + (n ? ', ' + n + ' free times' : ', no free times'));
+      b2.innerHTML = '<span class="slot-dow"></span><span class="slot-num"></span><span class="slot-count"></span>';
+      b2.children[0].textContent = relative(k) ? 'Tmrw' : dayName(k);
+      b2.children[1].textContent = dayNum(k);
+      b2.children[2].textContent = n ? n + ' free' : 'Full';
+      b2.addEventListener('click', function () { day = k; render(); });
+      els.days.appendChild(b2);
     });
+
+    els.times.innerHTML = '';
+    var free = byDay[day] || [];
     if (!slots.length) {
-      els.grid.innerHTML = '<p class="slot-empty">There are no free times online right now. Send your details below and we\'ll find a time with you.</p>';
+      els.times.innerHTML = '<p class="slot-empty">There are no free times online right now. Choose "None of these times work" below and we\'ll find a time with you.</p>';
+    } else if (!free.length) {
+      els.times.innerHTML = '<p class="slot-empty">No free times on this day. Try another day.</p>';
+    } else {
+      var head = document.createElement('p');
+      head.className = 'slot-dayhead';
+      head.textContent = dayName(day, true) + ' ' + dayNum(day) + ' ' + month(day, true);
+      els.times.appendChild(head);
+      [['Morning', 0, 12], ['Afternoon', 12, 17], ['Evening', 17, 24]].forEach(function (g) {
+        var inGroup = free.filter(function (d) { var h = ukHour(d); return h >= g[1] && h < g[2]; });
+        if (!inGroup.length) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'slot-group';
+        wrap.setAttribute('role', 'group');
+        wrap.setAttribute('aria-label', g[0]);
+        wrap.innerHTML = '<p class="slot-group-label"></p><div class="slot-list"></div>';
+        wrap.firstChild.textContent = g[0];
+        inGroup.forEach(function (d) {
+          var t = document.createElement('button');
+          t.type = 'button';
+          var on = chosen && chosen.getTime() === d.getTime();
+          t.className = 'slot' + (on ? ' is-chosen' : '');
+          t.setAttribute('aria-pressed', on ? 'true' : 'false');
+          t.setAttribute('aria-label', longWhen(d));
+          t.textContent = time(d);
+          t.addEventListener('click', function () { pick(d); });
+          wrap.lastChild.appendChild(t);
+        });
+        els.times.appendChild(wrap);
+      });
     }
 
-    els.chosen.textContent = chosen ? longWhen(chosen) : 'Pick a time above';
+    els.chosen.innerHTML = chosen ? '<span>Your call</span> <strong></strong>' : 'Choose a day, then a time';
+    if (chosen) els.chosen.querySelector('strong').textContent = longWhen(chosen);
     els.chosen.classList.toggle('is-set', !!chosen);
-    els.confirm.disabled = !chosen || busy;
+    els.cont.disabled = !chosen;
+    step.classList.toggle('has-chosen', !!chosen);
   }
 
-  function sendToInbox(extra) {
+  function pick(d) { chosen = d; say(els.status, ''); render(); }
+
+  // ---- Step 2: details ----
+  function toDetails(withoutTime) {
+    noTime = !!withoutTime;
+    step.hidden = true;
+    form.hidden = false;
+    els.banner.classList.toggle('is-none', noTime);
+    els.bannerLabel.textContent = noTime ? 'No time picked' : 'Your call';
+    els.bannerWhen.textContent = noTime ? 'We\'ll get in touch to find a time' : longWhen(chosen) + ' (UK time)';
+    els.change.textContent = noTime ? 'Pick a time instead' : 'Change time';
+    els.submit.textContent = noTime ? 'Send my details' : 'Confirm my free intro call';
+    say(els.formStatus, '');
+    $('#book-window').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var first = form.querySelector('input:not(.trap), select, textarea');
+    if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 350);
+  }
+  function toTimes(msg) {
+    form.hidden = true;
+    step.hidden = false;
+    if (msg) say(els.status, msg, 'error');
+    $('#book-window').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  els.prev.addEventListener('click', function () { if (week > 0) { week--; day = null; render(); } });
+  els.next.addEventListener('click', function () { week++; day = null; render(); });
+  els.soonest.addEventListener('click', function () { if (slots[0]) { week = Math.floor(dayKeys.indexOf(ukKey(slots[0])) / 7); day = ukKey(slots[0]); pick(slots[0]); } });
+  els.cont.addEventListener('click', function () { if (chosen) toDetails(false); });
+  els.none.addEventListener('click', function () { toDetails(true); });
+  els.change.addEventListener('click', function () { toTimes(); });
+
+  // ---- Sending ----
+  function sendToInbox(fields, extra) {
     var cfg = window.PMTForms;
     if (!cfg || !cfg.key) return Promise.resolve();
     var data = { access_key: cfg.key, subject: extra.subject, from_name: 'Prime Maths Tutoring website' };
     Object.keys(fields).forEach(function (k) { if (fields[k] !== '') data[k] = fields[k]; });
-    Object.keys(extra.add || {}).forEach(function (k) { data[k] = extra.add[k]; });
+    data['Booked time'] = extra.when;
     return fetch('https://api.web3forms.com/submit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(data)
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data)
     }).then(function (r) { return r.json(); }).then(function (r) { if (!r.success) throw new Error(r.message); });
   }
 
   function icsDate(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
-
-  function showThanks(when, result) {
+  function setName(thanks, fields) {
+    var first = (fields["Student's first name"] || '').split(/\s+/)[0];
+    thanks.querySelectorAll('[data-name]').forEach(function (n) { n.textContent = first ? ', ' + first : ''; });
+  }
+  function reveal(thanks) {
+    $('#book-window').hidden = true;
+    thanks.hidden = false;
+    thanks.focus({ preventScroll: true });
+    thanks.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    form.reset();
+  }
+  function showBooked(fields, when, result) {
     var thanks = document.getElementById('thanks');
     var end = new Date(when.getTime() + 30 * 60000);
     var title = 'Free intro call with Prime Maths Tutoring';
     var link = result && result.meet_link;
     var details = (link ? 'Join on Google Meet: ' + link + '\n\n' : 'We\'ll email the Google Meet link before the call.\n\n') +
       'Questions or need to move it? Email hello@primemathstutoring.co.uk';
-    setName(thanks);
-    thanks.querySelector('[data-when]').textContent = longWhen(when);
+    setName(thanks, fields);
+    thanks.querySelector('[data-when]').textContent = longWhen(when) + ' (UK time)';
     thanks.querySelector('[data-who]').textContent = result && result.tutor ? result.tutor : 'Your tutor';
     var join = thanks.querySelector('[data-join]');
-    if (link) { join.href = link; join.hidden = false; } else { join.hidden = true; }
+    if (link) { join.href = link; join.hidden = false; } else join.hidden = true;
     thanks.querySelector('[data-link-note]').hidden = !!link;
-    var g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) +
-      '&dates=' + icsDate(when) + '/' + icsDate(end) + '&details=' + encodeURIComponent(details) +
-      (link ? '&location=' + encodeURIComponent(link) : '');
-    thanks.querySelector('[data-gcal]').href = g;
+    thanks.querySelector('[data-gcal]').href = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) +
+      '&dates=' + icsDate(when) + '/' + icsDate(end) + '&details=' + encodeURIComponent(details) + (link ? '&location=' + encodeURIComponent(link) : '');
     var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Prime Maths Tutoring//Booking//EN', 'BEGIN:VEVENT',
       'UID:' + ((result && result.id) || Date.now()) + '@primemathstutoring.co.uk', 'DTSTAMP:' + icsDate(new Date()),
       'DTSTART:' + icsDate(when), 'DTEND:' + icsDate(end), 'SUMMARY:' + title,
-      'DESCRIPTION:' + details.replace(/\n/g, '\\n'), link ? 'LOCATION:' + link : '', 'END:VEVENT', 'END:VCALENDAR']
-      .filter(Boolean).join('\r\n');
-    var a = thanks.querySelector('[data-ics]');
-    a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+      'DESCRIPTION:' + details.replace(/\n/g, '\\n'), link ? 'LOCATION:' + link : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+    thanks.querySelector('[data-ics]').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
     thanks.querySelector('[data-booked]').hidden = false;
     thanks.querySelector('[data-unbooked]').hidden = true;
     reveal(thanks);
   }
-
-  function showSentNoTime() {
+  function showSent(fields) {
     var thanks = document.getElementById('thanks');
-    setName(thanks);
+    setName(thanks, fields);
     thanks.querySelector('[data-booked]').hidden = true;
     thanks.querySelector('[data-unbooked]').hidden = false;
     reveal(thanks);
   }
 
-  function setName(thanks) {
-    var first = (fields["Student's first name"] || '').split(/\s+/)[0];
-    thanks.querySelectorAll('[data-name]').forEach(function (n) { n.textContent = first ? ', ' + first : ''; });
-  }
-
-  function reveal(thanks) {
-    form.closest('.window').hidden = true;
-    thanks.hidden = false;
-    thanks.focus({ preventScroll: true });
-    thanks.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    form.reset();
-  }
-
-  // Called by site.js once step 1 is filled in correctly.
-  window.PMTBooking = {
-    next: function (data) {
-      fields = data;
-      chosen = null;
-      say('');
-      form.hidden = true;
-      step.hidden = false;
-      if (els.title) els.title.textContent = 'Pick a time';
-      step.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      load().catch(function () {
-        els.grid.innerHTML = '<p class="slot-empty">We couldn\'t load the free times. Send your details below and we\'ll find a time with you.</p>';
-      });
-    }
-  };
-
-  els.prev.addEventListener('click', function () { if (week > 0) { week--; selectedDay = null; render(); } });
-  els.next.addEventListener('click', function () { week++; selectedDay = null; render(); });
-  els.back.addEventListener('click', function () {
-    step.hidden = true;
-    form.hidden = false;
-    if (els.title) els.title.textContent = 'Book a free intro';
-    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-
-  els.confirm.addEventListener('click', function () {
-    if (!chosen || busy) return;
-    busy = true;
-    render();
-    say('Booking…');
-    var when = chosen;
-    rpc('book_intro', { p: {
-      starts_at: when.toISOString(),
-      student_name: fields["Student's first name"] || '',
-      parent_name: fields['Parent or guardian'] || '',
-      email: fields.email || '',
-      phone: fields.Phone || '',
-      year_group: fields['Year group'] || '',
-      subject: fields.Subject || '',
-      exam_board: fields['Exam board'] || '',
-      grades: fields['Current and target grade'] || '',
-      notes: fields['Anything else'] || ''
-    } }).then(function (result) {
-      // A copy to the inbox as well, so nothing is missed while email notifications are being set up.
-      sendToInbox({ subject: 'Intro booked: ' + longWhen(when), add: { 'Booked time': longWhen(when) + ' (UK time)' } }).catch(function () {});
-      busy = false;
-      showThanks(when, result);
-    }).catch(function (err) {
-      busy = false;
-      var taken = err.code === 'P0002';
-      say(err.message || 'Sorry, that didn\'t work. Please try again.', 'error');
-      if (taken) { chosen = null; load().catch(function () {}); } else render();
-    });
-  });
-
-  els.none.addEventListener('click', function () {
+  // Called by site.js once the details form is filled in correctly.
+  function submit(fields) {
     if (busy) return;
     busy = true;
-    say('Sending…');
-    sendToInbox({ subject: 'New booking (no time picked): free intro session', add: { 'Booked time': 'None of the times worked. Please get in touch.' } })
-      .then(function () { busy = false; showSentNoTime(); })
-      .catch(function () { busy = false; say('Sorry, that didn\'t send. Please try again, or email hello@primemathstutoring.co.uk.', 'error'); });
-  });
+    els.submit.disabled = true;
+    if (noTime || !chosen) {
+      say(els.formStatus, 'Sending…');
+      sendToInbox(fields, { subject: 'New booking (no time picked): free intro session', when: 'None of the times worked. Please get in touch.' })
+        .then(function () { busy = false; els.submit.disabled = false; showSent(fields); })
+        .catch(function () { busy = false; els.submit.disabled = false; say(els.formStatus, 'Sorry, that didn\'t send. Please try again, or email hello@primemathstutoring.co.uk.', 'error'); });
+      return;
+    }
+    var when = chosen;
+    say(els.formStatus, 'Booking your call…');
+    rpc('book_intro', { p: {
+      starts_at: when.toISOString(),
+      student_name: fields["Student's first name"] || '', parent_name: fields['Parent or guardian'] || '',
+      email: fields.email || '', phone: fields.Phone || '', year_group: fields['Year group'] || '',
+      subject: fields.Subject || '', exam_board: fields['Exam board'] || '',
+      grades: fields['Current and target grade'] || '', notes: fields['Anything else'] || ''
+    } }).then(function (result) {
+      // A copy to the inbox as well, so nothing is missed.
+      sendToInbox(fields, { subject: 'Intro booked: ' + longWhen(when), when: longWhen(when) + ' (UK time)' }).catch(function () {});
+      busy = false; els.submit.disabled = false;
+      showBooked(fields, when, result);
+    }).catch(function (err) {
+      busy = false; els.submit.disabled = false;
+      if (err.code === 'P0002') {
+        // Someone else took the time while they were typing. Their details stay filled in.
+        chosen = null;
+        load();
+        toTimes('Sorry, that time has just been taken. Please pick another. Your details are saved.');
+      } else say(els.formStatus, err.message || 'Sorry, that didn\'t work. Please try again.', 'error');
+    });
+  }
+
+  window.PMTBooking = { next: submit, submit: submit };
+  loaded = load();
 })();

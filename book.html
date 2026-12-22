@@ -52,13 +52,16 @@
     <div class="wrap book">
       <div class="book-intro">
         <div class="section-head flush">
-          <p class="eyebrow">Free intro session</p>
+          <p class="eyebrow">Free intro call</p>
           <h1>Book your free intro</h1>
         </div>
-        <p>It takes about a minute. Fill in a few details, then pick a time that suits you. No back and forth.</p>
+        <p>Pick a time, then tell us a little about the student. It takes about a minute, and it's booked straight away.</p>
+      </div>
+
+      <div class="book-more">
         <h2 class="next-title">What happens next</h2>
         <ol class="next-steps">
-          <li><strong>Pick a time.</strong> Weekday evenings and weekends, from tomorrow onwards. It's booked straight away.</li>
+          <li><strong>You get a confirmation</strong> straight away, with buttons to add the call to your calendar.</li>
           <li><strong>A 20 to 30 minute call on Google Meet.</strong> We talk about goals and what's happening in class, and try a question together so you can see how we teach. It isn't a test.</li>
           <li><strong>A plan and a tutor.</strong> We suggest a plan and match you with a tutor who knows your exam board. There's no obligation to go ahead.</li>
         </ol>
@@ -66,13 +69,45 @@
       </div>
 
       <div class="book-panel">
-        <div class="window">
+        <div class="window" id="book-window">
           <div class="window-bar">
             <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="window-title" data-step-title>Book a free intro</span>
+            <span class="window-title">Book a free intro call</span>
           </div>
-    <form class="form" data-subject="New booking: free intro session" data-thanks="thanks" data-booking novalidate>
-        <p class="step-label"><span class="step-dot is-on">1</span> Your details <span class="step-dot">2</span> Pick a time</p>
+
+          <div class="slot-step" id="slot-step">
+            <div class="step-head">
+              <p class="step-count">Step 1 of 2</p>
+              <div class="step-bar" aria-hidden="true"><i class="is-on"></i><i></i></div>
+              <h2 class="step-title">Pick a time</h2>
+              <p class="slot-intro">A free 20 to 30 minute call on Google Meet. All times are UK time.</p>
+            </div>
+            <button type="button" class="soonest" data-soonest hidden><span>Soonest available</span> <strong data-soonest-when></strong></button>
+            <div class="slot-nav">
+              <button type="button" class="slot-arrow" data-prev aria-label="Earlier dates">&#8249;</button>
+              <p class="slot-range" data-range aria-live="polite"></p>
+              <button type="button" class="slot-arrow" data-next aria-label="Later dates">&#8250;</button>
+            </div>
+            <div class="slot-days" data-days role="group" aria-label="Choose a day"></div>
+            <div class="slot-times" data-times aria-live="polite"></div>
+            <div class="slot-confirm">
+              <p class="slot-chosen" data-chosen aria-live="polite">Choose a day, then a time</p>
+              <button class="btn" type="button" data-continue disabled>Continue</button>
+            </div>
+            <p class="form-status" role="status" aria-live="polite"></p>
+            <p class="slot-links"><button type="button" class="slot-none-btn" data-none>None of these times work for you?</button></p>
+          </div>
+
+          <form class="form book-form" data-subject="New booking: free intro session" data-thanks="thanks" data-booking novalidate hidden>
+            <div class="step-head">
+              <p class="step-count">Step 2 of 2</p>
+              <div class="step-bar" aria-hidden="true"><i class="is-on"></i><i class="is-on"></i></div>
+              <h2 class="step-title">Your details</h2>
+            </div>
+            <div class="chosen-banner" data-chosen-banner>
+              <div><span class="chosen-label" data-chosen-label>Your call</span><strong data-chosen-when></strong></div>
+              <button type="button" class="chosen-change" data-change>Change time</button>
+            </div>
         <div class="field-row">
           <div class="field">
             <label for="b-student">Student's first name</label>
@@ -124,28 +159,10 @@
           <textarea id="b-notes" name="Anything else" rows="3"></textarea>
         </div>
         <input type="checkbox" name="botcheck" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <button class="btn btn-block" type="submit">Next: pick a time</button>
-        <p class="form-reassure">Free, with no obligation. No payment details needed. <a href="/privacy">How we use your details</a>.</p>
-        <p class="form-status" role="status" aria-live="polite"></p>
-      </form>
-
-      <div class="slot-step" id="slot-step" hidden>
-        <p class="step-label"><span class="step-dot is-done">1</span> Your details <span class="step-dot is-on">2</span> Pick a time</p>
-        <p class="slot-intro">Free 30 minute slots, in UK time. Your call is on Google Meet.</p>
-        <div class="slot-nav">
-          <button type="button" class="slot-arrow" data-prev aria-label="Earlier dates">&#8249;</button>
-          <p class="slot-range" data-range aria-live="polite"></p>
-          <button type="button" class="slot-arrow" data-next aria-label="Later dates">&#8250;</button>
-        </div>
-        <div class="slot-days" data-days></div>
-        <div class="slot-grid" data-grid></div>
-        <div class="slot-confirm">
-          <p class="slot-chosen" data-chosen aria-live="polite">Pick a time above</p>
-          <button class="btn" type="button" data-confirm disabled>Book this time</button>
-        </div>
-        <p class="form-status" role="status" aria-live="polite"></p>
-        <p class="slot-links"><button type="button" class="link-back slot-back" data-back>Change my details</button> <button type="button" class="slot-none-btn" data-none>None of these work? Send my details instead</button></p>
-      </div>
+            <button class="btn btn-block btn-big" type="submit" data-submit>Confirm my free intro call</button>
+            <p class="form-reassure">Free, with no obligation. No payment details needed. <a href="/privacy">How we use your details</a>.</p>
+            <p class="form-status" role="status" aria-live="polite"></p>
+          </form>
         </div>
 
         <div class="window thanks" id="thanks" tabindex="-1" hidden>
