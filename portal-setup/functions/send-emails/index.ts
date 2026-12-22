@@ -1,4 +1,5 @@
-// Prime Maths Tutoring: sends notification emails.
+// Prime Maths Tutoring: sends notification emails, and the emails families get about their free intro call
+// (a confirmation, a reminder the day before and one about an hour before; see intro-reminders.sql).
 // The database schedule calls this every couple of minutes when something is waiting (see email-schedule.sql).
 // Each person gets one email listing everything new for them, and parents get a copy of homework, reminders
 // and marks if their child's tutor has turned that on. Emails go out through Resend (resend.com).
@@ -19,6 +20,7 @@ type Row = {
   parent_email: string; parent_name: string; parent_copy: boolean;
 };
 type Email = { to: string; subject: string; html: string; text: string; ids: string[] };
+type Item = { title: string; body: string; url: string; button?: string };
 
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 // Postgres array literal for a list of ids (they're UUIDs from the database, so no quoting is needed)
@@ -40,14 +42,14 @@ function link(r: Row) {
   return `${SITE}/portal`;
 }
 
-function layout(heading: string, intro: string, items: { title: string; body: string; url: string }[], footer: string) {
+function layout(heading: string, intro: string, items: Item[], footer: string) {
   const blocks = items.map((it) => `
         <tr><td style="padding:0 0 14px 0;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E4E4E7;border-radius:10px;">
             <tr><td style="padding:16px 18px;">
               <p style="margin:0 0 4px 0;font-size:16px;font-weight:600;color:#18181B;">${esc(it.title)}</p>
               ${it.body ? `<p style="margin:0 0 12px 0;font-size:14px;line-height:1.5;color:#55565C;">${esc(it.body)}</p>` : ''}
-              <a href="${it.url}" style="display:inline-block;background:#E8AE4A;color:#0A0A0B;text-decoration:none;font-weight:600;font-size:14px;padding:9px 16px;border-radius:999px;">Open in the student area</a>
+              ${it.url ? `<a href="${esc(it.url)}" style="display:inline-block;background:#E8AE4A;color:#0A0A0B;text-decoration:none;font-weight:600;font-size:14px;padding:9px 16px;border-radius:999px;">${esc(it.button || 'Open in the student area')}</a>` : ''}
             </td></tr>
           </table>
         </td></tr>`).join('');
@@ -75,7 +77,7 @@ function layout(heading: string, intro: string, items: { title: string; body: st
 </body></html>`;
 }
 
-function plain(heading: string, intro: string, items: { title: string; body: string; url: string }[], footer: string) {
+function plain(heading: string, intro: string, items: Item[], footer: string) {
   return [heading, '', intro, '', ...items.flatMap((it) => [it.title, it.body, it.url, '']), footer.replace(/<[^>]+>/g, '')].filter((l) => l !== undefined).join('\n');
 }
 
@@ -105,6 +107,103 @@ function compose(rows: Row[]): Email[] {
   return emails;
 }
 
+// ---- Intro call emails to families ------------------------------------------------------------------
+type Intro = { id: string; kind: 'confirm' | 'day' | 'hour'; starts_at: Date; student_name: string; parent_name: string; email: string; meet_link: string; tutor_name: string };
+const TZ = 'Europe/London';
+
+// Claims every intro email that is due now and marks it as sent, so it can only ever go once.
+// Each kind has a window (the same as intro_emails_due() in the database); outside it, it is skipped for good.
+function claimIntros() {
+  return sql`
+    with due as (
+      select b.id, case
+        when b.email_confirm_at is null and b.created_at > now() - interval '2 days'
+          and (b.meet_link <> '' or b.created_at < now() - interval '3 minutes') then 'confirm'
+        when b.email_hour_at is null and b.starts_at <= now() + interval '75 minutes' and b.starts_at > now() + interval '10 minutes' then 'hour'
+        when b.email_day_at is null and b.starts_at <= now() + interval '26 hours' and b.starts_at > now() + interval '3 hours'
+          and b.created_at < now() - interval '3 hours' then 'day'
+      end as kind
+      from public.intro_bookings b
+      where b.status = 'booked' and b.starts_at > now()
+      for update skip locked
+    ), marked as (
+      update public.intro_bookings b set
+        email_confirm_at = case when d.kind = 'confirm' then now() else b.email_confirm_at end,
+        email_day_at = case when d.kind in ('day', 'hour') then coalesce(b.email_day_at, now()) else b.email_day_at end,
+        email_hour_at = case when d.kind = 'hour' then now() else b.email_hour_at end
+      from due d where d.id = b.id and d.kind is not null
+      returning b.id, d.kind, b.starts_at, b.student_name, b.parent_name, b.email, b.meet_link, b.tutor_id
+    )
+    select m.*, coalesce(p.full_name, '') as tutor_name from marked m left join public.profiles p on p.id = m.tutor_id` as unknown as Promise<Intro[]>;
+}
+
+function ukParts(d: Date) {
+  const o: Record<string, string> = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).forEach((p) => { o[p.type] = p.value; });
+  const h = +o.hour, m = o.minute;
+  return { weekday: o.weekday, date: `${o.weekday} ${o.day} ${o.month}`, key: `${o.year}-${o.month}-${o.day}`, time: `${h % 12 || 12}:${m}${h < 12 ? 'am' : 'pm'}` };
+}
+
+function introEmail(b: Intro): Email {
+  const at = ukParts(new Date(b.starts_at));
+  const child = first(b.student_name) || 'your child';
+  const hi = `Hi ${first(b.parent_name) || 'there'}`;
+  const tutor = first(b.tutor_name) || 'your tutor';
+  const link = b.meet_link || '';
+  const join: Item = link
+    ? { title: `${at.date}, ${at.time} (UK time)`, body: '', url: link, button: 'Join on Google Meet' }
+    : { title: `${at.date}, ${at.time} (UK time)`, body: 'We\'ll send you the Google Meet link before the call.', url: '' };
+  const tomorrow = ukParts(new Date(Date.now() + 86400000)).key === at.key;
+  const day = tomorrow ? 'tomorrow' : `on ${at.weekday}`;
+  let subject: string, heading: string, intro: string, footer: string;
+  if (b.kind === 'confirm') {
+    subject = `Booked: ${child}'s free intro call, ${at.date} at ${at.time}`;
+    heading = 'You\'re booked in';
+    intro = `${hi}, thanks for booking a free intro call for ${child} with ${tutor} from Prime Maths Tutoring. It's a relaxed 20 to 30 minutes on Google Meet: ${tutor} will get to know ${child}, try a couple of questions together and suggest a plan.`;
+    join.body = (join.body ? join.body + ' ' : '') + 'Please join from a laptop or tablet if you can, with a pen and paper ready.';
+    footer = `You'll also get a Google Calendar invitation. Please click <strong>Yes</strong> on it so we know you're coming.<br>Can't make this time? Just reply to this email and we'll find another.`;
+  } else if (b.kind === 'day') {
+    subject = `${tomorrow ? 'Tomorrow' : 'On ' + at.weekday} at ${at.time}: ${child}'s free intro call`;
+    heading = `See you ${day}`;
+    intro = `${hi}, a quick reminder that ${child}'s free intro call with ${tutor} is ${day} at ${at.time} (UK time).`;
+    join.body = (join.body ? join.body + ' ' : '') + `Join from a laptop or tablet if you can, with a pen and paper ready. If ${child} has a recent test or piece of homework, have it nearby.`;
+    footer = 'Can\'t make it any more? Just reply to this email and we\'ll find a new time, so the slot can go to another family.';
+  } else {
+    subject = `Starting at ${at.time} today: ${child}'s free intro call`;
+    heading = 'Starting soon';
+    intro = `${hi}, ${child}'s free intro call with ${tutor} starts at ${at.time} today (UK time).`;
+    join.body = (join.body ? join.body + ' ' : '') + 'Click the button a minute or two before. If Google Meet asks, allow your camera and microphone.';
+    footer = 'Running late, or can\'t make it? Just reply to this email and let us know.';
+  }
+  footer += '<br>Prime Maths Tutoring &middot; <a href="https://www.primemathstutoring.co.uk" style="color:#71717A;">primemathstutoring.co.uk</a>';
+  return { to: b.email, subject, html: layout(heading, intro, [join], footer), text: plain(heading, intro, [join], footer.replace(/<br>/g, '\n').replace(/&middot;/g, '·')), ids: [] };
+}
+
+async function sendOne(key: string, e: Email) {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: FROM, to: [e.to], reply_to: REPLY_TO, subject: e.subject, html: e.html, text: e.text }),
+  });
+  if (!res.ok) console.error('Resend error', res.status, await res.text());
+  return res.ok;
+}
+
+// Intro emails: claimed and marked first, then sent. Without a Resend key they are marked and skipped,
+// so the schedule stops asking; nothing old is sent later.
+async function sendIntros(key: string | undefined) {
+  const due = await claimIntros();
+  if (!due.length) return { intro_emails: 0 };
+  if (!key) return { intro_emails: 0, intro_skipped: due.length };
+  let sent = 0;
+  for (const [i, b] of due.entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 600));
+    if (await sendOne(key, introEmail(b))) sent += 1;
+  }
+  return { intro_emails: sent, intro_failed: due.length - sent };
+}
+
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
 Deno.serve(async (req) => {
@@ -114,8 +213,10 @@ Deno.serve(async (req) => {
 
   const options = await req.json().catch(() => ({}));
   const dry = options && options.dry === true;
+  const key = Deno.env.get('RESEND_API_KEY');
+  const intros = dry ? {} : await sendIntros(key);
   const rows = (await sql`select * from public.claim_emails(${dry ? '0 seconds' : '1 minute'}::interval)`) as unknown as Row[];
-  if (!rows.length) return json({ emails: 0 });
+  if (!rows.length) return json({ emails: 0, ...intros });
   const ids = rows.map((r) => r.id);
   const emails = compose(rows);
 
@@ -125,10 +226,9 @@ Deno.serve(async (req) => {
     return json({ dry: true, emails: emails.map((e) => ({ to: e.to, subject: e.subject, text: e.text })) });
   }
 
-  const key = Deno.env.get('RESEND_API_KEY');
   if (!key) {
     await sql`select public.finish_emails(${idList(ids)}::uuid[], 'not_configured')`;
-    return json({ emails: 0, note: 'RESEND_API_KEY is not set, so nothing was emailed' });
+    return json({ emails: 0, ...intros, note: 'RESEND_API_KEY is not set, so nothing was emailed' });
   }
 
   // One at a time, so one bad address (say, a mistyped parent email) can't hold up everyone else's.
@@ -137,19 +237,11 @@ Deno.serve(async (req) => {
   const failed: string[] = [];
   for (const [i, e] of emails.entries()) {
     if (i) await new Promise((r) => setTimeout(r, 600));
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: FROM, to: [e.to], reply_to: REPLY_TO, subject: e.subject, html: e.html, text: e.text }),
-    });
-    if (res.ok) sent += 1;
-    else {
-      failed.push(...e.ids);
-      console.error('Resend error', res.status, await res.text());
-    }
+    if (await sendOne(key, e)) sent += 1;
+    else failed.push(...e.ids);
   }
   const ok = ids.filter((id) => !failed.includes(id));
   if (ok.length) await sql`select public.finish_emails(${idList(ok)}::uuid[], 'sent')`;
   if (failed.length) await sql`select public.finish_emails(${idList(failed)}::uuid[], 'failed')`;
-  return json({ emails: sent, failed: failed.length });
+  return json({ emails: sent, failed: failed.length, ...intros });
 });

@@ -32,6 +32,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 | The day after it was due, if it's still missing | The student, their parent and their tutor |
 | It's handed in | Their tutor |
 | A family books an intro call on the website | The tutor it was given to |
+| Straight after an intro call is booked, the day before, and about an hour before | The family (see "Fewer no-shows" below) |
 | It's marked | The student and their parent, with the mark |
 | A message or comment is sent | The other side (never parents) |
 
@@ -50,10 +51,23 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `intro-bookings.sql` | Part 4: booking free intro calls. Tutors' hours, bookings, and the two things the booking page is allowed to do: list free times, and book one |
 | `google-meet.sql` | Part 5: weekly lessons and automatic Google Meet links (the connection, the lessons table, the two-minute check) |
 | `functions/google-meet/` | The Edge Function that talks to Google Calendar |
+| `intro-reminders.sql` | Part 6: fewer no-shows. Notes which WhatsApp reminders have been sent, and when the family's intro emails are due |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with weekday evenings (5pm to 9pm) and weekends (9am to 6pm), and change them in the Intro calls tab.
 
 The security rules mean each student only ever sees their own homework, work, messages and notifications. Students can't mark their own work, change a mark, or read anyone else's conversation, and only tutors can read tutor notes.
+
+## Fewer no-shows at intro calls
+
+Once a family books, three things remind them:
+
+1. **The Google Calendar invitation**, sent by Google straight away from the connected account, with the Meet link. It asks them to click Yes.
+2. **WhatsApp, sent by the tutor.** Each upcoming call in the **Intro calls** tab has three buttons, and each opens WhatsApp with the message already written to the family's mobile. Check it, then press send:
+   - **1. Confirm the booking:** send as soon as it's booked. It asks them to reply YES.
+   - **2. Reminder:** send the day before, or that morning.
+   - **They haven't joined:** send at the start time if nobody is there.
+   A tick and the time show once a button has been used, so the other tutors can see it's done.
+3. **Emails from us**, once Resend is connected (step 8): a confirmation a few minutes after booking, a reminder the day before, and one about an hour before. Each has a Join button and says to reply if the time no longer works. Each email has a window, so nothing old is sent late.
 
 ## Setting it up from scratch
 

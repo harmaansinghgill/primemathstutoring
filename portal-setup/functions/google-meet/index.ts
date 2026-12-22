@@ -118,8 +118,9 @@ async function introEvent(g: { token: string; calendar: string }, b: any) {
   const ev = await createWithMeet(g, {
     summary: `Free intro call: ${first(b.student_name) || 'new student'} with Prime Maths Tutoring`,
     description: `Your free 20 to 30 minute intro call with ${tutorFirst} from Prime Maths Tutoring.\n\n` +
-      `Join with the Google Meet link in this invitation, from a laptop or tablet if you can.\n\n` +
-      `Need to move it? Email hello@primemathstutoring.co.uk`,
+      `Please click Yes on this invitation so we know you're coming.\n\n` +
+      `Join with the Google Meet link in this invitation, from a laptop or tablet if you can, with a pen and paper ready.\n\n` +
+      `Can't make it? Email hello@primemathstutoring.co.uk and we'll find another time.`,
     start: { dateTime: new Date(b.starts_at).toISOString(), timeZone: TZ },
     end: { dateTime: new Date(b.ends_at).toISOString(), timeZone: TZ },
     attendees: people(b.email, b.tutor_email),

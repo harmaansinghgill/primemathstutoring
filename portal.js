@@ -1446,6 +1446,62 @@
       return { kind: open ? 'open' : 'closed', inPattern: inPattern, change: change };
     }
 
+    // --- WhatsApp reminders --------------------------------------------------------------------------
+    // Each upcoming call has buttons that open WhatsApp with a message ready to send to the family's
+    // phone. Nothing is sent automatically: the tutor checks it and presses send.
+    function waNumber(phone) {
+      var raw = String(phone || '').trim(), d = raw.replace(/\D/g, '');
+      if (!d) return '';
+      if (/^\+/.test(raw)) { if (/^440\d{10}$/.test(d)) d = '44' + d.slice(3); }   // +44 (0)7...
+      else if (d.indexOf('00') === 0) d = d.slice(2);
+      else if (d.indexOf('0') === 0) d = '44' + d.slice(1);                         // UK 07...
+      return d.length >= 10 && d.length <= 15 ? d : '';
+    }
+    function dayWord(at) {
+      var k = ukParts(new Date(at)).key, today = ukParts(new Date()).key;
+      if (k === today) return 'today';
+      if (k === addDays(today, 1)) return 'tomorrow';
+      return 'on ' + dayLabel(k, true);
+    }
+    function waText(kind, b) {
+      var p = ukParts(new Date(b.starts_at));
+      var child = firstName(b.student_name) === 'there' ? 'your child' : firstName(b.student_name);
+      var hi = 'Hi ' + firstName(b.parent_name);
+      var meName = firstName(me.full_name) === 'there' ? 'your tutor' : firstName(me.full_name);
+      var withWho = b.tutor_id === me.id ? 'with me' : 'with ' + firstName(nameOf(b.tutor_id));
+      var link = b.meet_link ? '\n\nGoogle Meet link: ' + b.meet_link : '';
+      if (kind === 'confirm') {
+        return hi + ', it\'s ' + meName + ' from Prime Maths Tutoring. Thanks for booking ' + child + '\'s free intro call ' + withWho +
+          ' on ' + dayLabel(p.key, true) + ' at ' + clock(p.mins) + ' (UK time).\n\n' +
+          'It\'s 20 to 30 minutes on Google Meet, ideally on a laptop or tablet with a pen and paper ready.' + link +
+          '\n\nCould you reply YES to confirm? If the time doesn\'t work any more, just let me know and we\'ll find another.';
+      }
+      if (kind === 'reminder') {
+        return hi + ', just a reminder that ' + child + '\'s free intro call ' + withWho + ' is ' + dayWord(b.starts_at) + ' at ' + clock(p.mins) + '.' + link +
+          '\n\nSee you then!\n' + meName + ', Prime Maths Tutoring';
+      }
+      return hi + ', I\'m on the Google Meet now for ' + child + '\'s intro call.' + (b.meet_link ? ' Here\'s the link: ' + b.meet_link : '') +
+        '\n\nAre you still able to join? Happy to wait a few minutes, or we can find another time.';
+    }
+    function sentText(at) {
+      if (!at) return '';
+      var q = ukParts(new Date(at));
+      return 'Opened ' + dayLabel(q.key) + ', ' + clock(q.mins);
+    }
+    function waHtml(b) {
+      var num = waNumber(b.phone);
+      if (!num) return '<div class="intro-wa"><p class="intro-wa-title">WhatsApp the family</p><p class="portal-muted portal-small">There\'s no phone number we can WhatsApp. Email them instead.</p></div>';
+      function btn(kind, label, hint, done) {
+        return '<div class="wa-row"><a class="btn btn-small btn-wa' + (done ? ' is-done' : '') + '" target="_blank" rel="noopener" data-wa="' + kind + '" data-id="' + esc(b.id) + '" href="https://wa.me/' + num + '?text=' + encodeURIComponent(waText(kind, b)) + '">' + label + '</a>' +
+          '<span class="portal-muted portal-small">' + esc(done ? sentText(done) : hint) + '</span></div>';
+      }
+      return '<div class="intro-wa"><p class="intro-wa-title">WhatsApp the family</p>' +
+        btn('confirm', '1. Confirm the booking', 'Send now. Asks them to reply YES.', b.wa_confirm_at) +
+        btn('reminder', '2. Reminder', 'Send the day before, or that morning.', b.wa_reminder_at) +
+        btn('waiting', 'They haven\'t joined', 'Send at the start time if nobody is there.', null) +
+        '<p class="portal-muted portal-small">Each button opens WhatsApp with the message written for you. Check it, then press send.</p></div>';
+    }
+
     // --- Bookings -------------------------------------------------------------------------------------
     function bookingCard(b) {
       var past = new Date(b.ends_at).getTime() < Date.now();
@@ -1467,6 +1523,7 @@
         (b.status === 'booked' && !past ? (b.meet_link
           ? '<p><a class="btn btn-small" href="' + esc(b.meet_link) + '" target="_blank" rel="noopener">Open Google Meet</a></p>'
           : '<p class="portal-muted portal-small">No Google Meet link yet. Add your own link under "My intro settings" below, or email one to the family.</p>') : '') +
+        (b.status === 'booked' && !past ? waHtml(b) : '') +
         '<form class="intro-notes-form" data-id="' + esc(b.id) + '"><label class="portal-small portal-muted" for="in-' + esc(b.id) + '">Your notes from the call (only tutors see these)</label>' +
         '<textarea id="in-' + esc(b.id) + '" rows="2" data-keep="in-' + esc(b.id) + '">' + esc(b.tutor_notes || '') + '</textarea>' +
         '<div class="intro-actions"><button class="btn btn-small btn-ghost" type="submit">Save notes</button>' +
@@ -1610,6 +1667,22 @@
       if (rm) {
         client.from('availability_rules').delete().eq('id', rm.dataset.rule).then(check).then(reloadHours)
           .then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+        return;
+      }
+
+      var wa = e.target.closest('.intro-card [data-wa]');
+      if (wa) {
+        // Let the link open WhatsApp, and note that this message has been done.
+        var field = { confirm: 'wa_confirm_at', reminder: 'wa_reminder_at' }[wa.dataset.wa];
+        if (!field) return;
+        var patch = { updated_at: new Date().toISOString() };
+        patch[field] = new Date().toISOString();
+        client.from('intro_bookings').update(patch).eq('id', wa.dataset.id).select().single().then(check).then(function (row) {
+          D.intros = D.intros.map(function (x) { return x.id === row.id ? row : x; });
+          var hint = wa.parentNode.querySelector('span');
+          wa.classList.add('is-done');
+          if (hint) hint.textContent = sentText(row[field]);
+        }).catch(function () { /* the message still opened; the tick just isn't saved */ });
         return;
       }
 

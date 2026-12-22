@@ -1047,6 +1047,14 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .intro-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
 .intro-actions .btn { border: 0; cursor: pointer; }
 .intro-actions .btn-ghost { border: 1px solid var(--line); }
+.intro-wa { display: grid; gap: 0.5rem; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2); }
+.intro-wa-title { margin: 0; font-size: 0.75rem; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.intro-wa p { margin: 0; }
+.wa-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.btn-wa { background: #25D366; color: #0A0A0B; border: 0; min-width: 11.5rem; justify-content: flex-start; }
+.btn-wa:hover { background: #3EE07B; color: #0A0A0B; }
+.btn-wa.is-done { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.btn-wa.is-done::after { content: " \2713"; color: #25D366; }
 
 .avail-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; }
 .avail-days { display: none; }
