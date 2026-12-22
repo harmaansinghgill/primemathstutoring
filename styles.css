@@ -1153,7 +1153,7 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .btn-cta:hover::after { transform: translateX(4px); }
 .btn-cta:active { transform: translateY(0); }
 .btn-cta:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-.btn-hero { min-height: 4rem; padding: 0 2.25rem; font-size: 1.1875rem; }
+.btn-hero { min-height: 3.75rem; padding: 0 2rem; font-size: 1.125rem; }
 /* One gentle shine across the hero button shortly after the page loads */
 .btn-hero::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -1174,7 +1174,7 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .header-actions .btn:not(.btn-ghost) { box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--brand) 70%, transparent); }
 @media (max-width: 600px) {
   .hero-cta, .hero-cta .actions { width: 100%; }
-  .btn-hero { width: 100%; min-height: 3.75rem; font-size: 1.125rem; }
+  .btn-hero { width: 100%; min-height: 3.5rem; font-size: 1.0625rem; }
   .hero-cta .actions { justify-content: center; }
   .reassure { gap: 0.4rem 1rem; font-size: 0.875rem; }
 }
