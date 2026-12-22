@@ -53,7 +53,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `functions/google-meet/` | The Edge Function that talks to Google Calendar |
 | `intro-reminders.sql` | Part 6: fewer no-shows. Notes which WhatsApp reminders have been sent, and when the family's intro emails are due |
 
-**How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with weekday evenings (5pm to 9pm) and weekends (9am to 6pm), and change them in the Intro calls tab.
+**How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
 
 The security rules mean each student only ever sees their own homework, work, messages and notifications. Students can't mark their own work, change a mark, or read anyone else's conversation, and only tutors can read tutor notes.
 
@@ -163,7 +163,7 @@ press **Reconnect Google**.
 2. In the tutor area, open **Students** and refresh. Add their name, subjects and tutor, and a parent's email if they'd like updates. Then save.
 3. Give them the temporary password. They can change it in **Settings** once they've logged in.
 
-To add another tutor, create their account the same way, then change their role to **Tutor** in the Students tab.
+To add another tutor, create their account the same way, then change their role to **Tutor** in the Students tab. They then set their hours in the **Intro calls** tab and tick **Take intro calls** when they're ready for bookings.
 
 ## Good to know
 

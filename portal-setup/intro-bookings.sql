@@ -83,11 +83,12 @@ create policy "Staff see intro bookings" on public.intro_bookings for select usi
 create policy "Staff update intro bookings" on public.intro_bookings for update using (public.is_staff()) with check (public.is_staff());
 -- No insert policy: bookings only arrive through book_intro().
 
--- New tutors and admins take intro calls on weekday evenings and weekends until they change it.
+-- New tutors and admins get suggested hours (weekday evenings and weekends), but don't take intro calls
+-- until they've checked their hours and ticked "Take intro calls" in the Intro calls tab.
 create or replace function public.default_availability(p_tutor uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.tutor_settings (tutor_id) values (p_tutor) on conflict do nothing;
+  insert into public.tutor_settings (tutor_id, takes_intros) values (p_tutor, false) on conflict do nothing;
   if not exists (select 1 from public.availability_rules where tutor_id = p_tutor) then
     insert into public.availability_rules (tutor_id, weekday, start_time, end_time)
     select p_tutor, d, time '17:00', time '21:00' from generate_series(1, 5) d
