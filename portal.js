@@ -1938,6 +1938,77 @@
   // --- Intro calls (tutors) ---------------------------------------------------------------------------
   // Booked intro calls, plus each tutor's own hours: a weekly pattern, and a week grid to close or add single slots.
   // Everything is in UK time, which is what families see on the booking page.
+
+  // ---- Preview a student's area (tutors): their real screens, with only their data, nothing clickable ----
+  var Preview = (function () {
+    var sid = null, tab = 'homework', box = null;
+    function canSee(r, p) { return (r.subject === 'all' || (p.subjects || []).indexOf(r.subject) >= 0) && (!r.student_id || r.student_id === p.id); }
+    function asStudent(id, fn) {
+      var p = by(D.profiles, 'id', id)[0];
+      if (!p) return;
+      var keepMe = me, keepStaff = staff, keepD = D;
+      var hw = (D.assigned || []).filter(function (a) { return a.student_id === id; }).map(function (a) { return a.homework_id; });
+      var mine = function (x) { return x.student_id === id; };
+      var view = Object.assign({}, D, {
+        homework: D.homework.filter(function (h) { return hw.indexOf(h.id) >= 0; }),
+        submissions: D.submissions.filter(mine),
+        resources: D.resources.filter(function (r) { return canSee(r, p); }),
+        lessons: (D.lessons || []).filter(mine),
+        sessions: (D.sessions || []).filter(mine),
+        billing: (D.billing || []).filter(mine),
+        messages: [], notifications: [],
+        staffNames: D.profiles.filter(function (x) { return x.role !== 'student'; }).map(function (x) { return { id: x.id, full_name: x.full_name }; }),
+      });
+      me = p; staff = false; D = view;
+      try { fn(p); } finally { me = keepMe; staff = keepStaff; D = keepD; }
+    }
+    function draw() {
+      var page = box.querySelector('.preview-page'), body = page.querySelector('.preview-body');
+      box.querySelectorAll('[data-ptab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.ptab === tab)); });
+      asStudent(sid, function (p) {
+        var c = StudentViews.counts();
+        page.querySelector('h1').textContent = 'Hi, ' + firstName(p.full_name);
+        page.querySelector('.portal-muted').textContent = c.todo ? plural(c.todo, 'piece') + ' of homework to do.' : 'You\'re all caught up.';
+        page.querySelectorAll('.preview-tabs button').forEach(function (b) { b.setAttribute('aria-current', String(b.dataset.ptabShow === tab)); });
+        if (tab === 'homework') StudentViews.homework(body);
+        else if (tab === 'payments') body.innerHTML = Pay.studentHtml();
+        else Library.render(body, false);
+      });
+    }
+    function open(id) {
+      sid = id; tab = 'homework';
+      var p = by(D.profiles, 'id', id)[0];
+      close();
+      document.body.insertAdjacentHTML('beforeend', '<div class="preview-overlay" role="dialog" aria-modal="true" aria-label="Preview of ' + esc(firstName(p.full_name)) + '\'s student area">' +
+        '<div class="preview-box"><div class="preview-top"><div><p class="preview-title">What ' + esc(firstName(p.full_name)) + ' sees</p>' +
+        '<p class="portal-muted portal-small">A preview of their student area. Nothing in it can be clicked or changed.</p></div>' +
+        '<div class="seg" role="tablist" aria-label="Page">' + [['homework', 'Homework'], ['payments', 'Payments'], ['resources', 'Resources']].map(function (t) {
+          return '<button type="button" role="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+        '<button type="button" class="btn btn-small btn-ghost btn-cant" data-preview-close>Close</button></div>' +
+        '<div class="preview-page" inert><div class="portal-head"><p class="eyebrow">Student area</p><h1></h1><p class="portal-muted"></p></div>' +
+        '<nav class="pill-tabs app-tabs preview-tabs" aria-hidden="true">' + [['homework', 'Homework'], ['messages', 'Messages'], ['payments', 'Payments'], ['resources', 'Resources'], ['settings', 'Settings']].map(function (t) {
+          return '<button type="button" data-ptab-show="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav>' +
+        '<div class="preview-body"></div></div></div></div>');
+      box = document.body.lastElementChild;
+      document.documentElement.classList.add('has-preview');
+      draw();
+      box.querySelector('[data-preview-close]').focus();
+    }
+    function close() {
+      if (box) box.remove();
+      box = null;
+      document.documentElement.classList.remove('has-preview');
+    }
+    document.addEventListener('click', function (e) {
+      if (!box) return;
+      var t = e.target.closest('[data-ptab]');
+      if (t) { tab = t.dataset.ptab; draw(); return; }
+      if (e.target.closest('[data-preview-close]') || e.target === box) close();
+    });
+    document.addEventListener('keydown', function (e) { if (box && e.key === 'Escape') close(); });
+    return { open: open };
+  })();
+
   var Intros = (function () {
     var TZ = 'Europe/London';
     var WEEKDAYS = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
@@ -2069,6 +2140,96 @@
           : '<button type="button" class="btn btn-small btn-ghost" data-take data-id="' + esc(b.id) + '">I\'ll take this one</button>') + '</div></div>';
     }
 
+    // --- Their account, made from the booking ----------------------------------------------------------
+    var shown = {};   // passwords just made, by student id: shown until the page is reloaded
+    function accountHtml(b) {
+      if (b.status === 'cancelled') return '';
+      var p = b.student_id && by(D.profiles, 'id', b.student_id)[0];
+      if (p) {
+        var pw = shown[p.id];
+        return '<div class="intro-account is-made"><p class="portal-small"><strong>Account set up.</strong> Login: ' + esc(p.email) + '</p>' +
+          (pw ? passwordHtml(pw) : '') +
+          '<div class="intro-actions"><button type="button" class="btn btn-small" data-acct-preview="' + esc(p.id) + '">Preview their student area</button>' +
+          '<button type="button" class="text-button" data-acct-password="' + esc(p.id) + '">New password</button>' +
+          '<button type="button" class="text-button res-delete" data-acct-remove="' + esc(b.id) + '">Delete account</button></div>' +
+          '<p class="form-status" role="status" aria-live="polite"></p></div>';
+      }
+      return '<div class="intro-account"><div class="intro-actions"><button type="button" class="btn btn-small btn-ghost btn-cant" data-acct-open="' + esc(b.id) + '">Set up their account</button>' +
+        '<span class="portal-muted portal-small">So you can show them their student area on the call.</span></div></div>';
+    }
+    function passwordHtml(pw) {
+      return '<div class="acct-password"><p><span class="portal-muted portal-small">Login</span> <strong>' + esc(pw.email) + '</strong></p>' +
+        '<p><span class="portal-muted portal-small">Password</span> <strong class="acct-pw">' + esc(pw.password) + '</strong></p>' +
+        '<button type="button" class="btn btn-small" data-acct-copy="' + esc(pw.email + '|' + pw.password) + '">Copy both</button>' +
+        '<p class="portal-muted portal-small">Nothing has been emailed. Send these with your welcome message. They can change the password in Settings.</p></div>';
+    }
+    function acctFormHtml(b) {
+      var u = 'af-' + b.id.slice(0, 8);
+      return '<form class="acct-form" data-id="' + esc(b.id) + '"><div class="field-row">' +
+        '<div class="field"><label for="' + u + '-e">Login email</label><input id="' + u + '-e" name="login" type="email" required value="' + esc(b.email || '') + '" autocomplete="off"></div>' +
+        '<div class="field"><label for="' + u + '-pn">Parent\'s name <span class="optional">Optional</span></label><input id="' + u + '-pn" name="pname" value="' + esc(b.parent_name || '') + '" autocomplete="off"></div></div>' +
+        '<div class="field"><label for="' + u + '-pe">Parent\'s email for updates <span class="optional">Optional</span></label><input id="' + u + '-pe" name="pemail" type="email" value="' + esc(b.parent_name ? (b.email || '') : '') + '" autocomplete="off"></div>' +
+        '<p class="portal-muted portal-small">The login email can be the student\'s or the parent\'s. Their card is filled in from the booking (name, subject, tutor, price, and a note with their year, exam board and grades). Nothing is emailed.</p>' +
+        '<div class="intro-actions"><button class="btn btn-small" type="submit">Create account</button><button type="button" class="text-button" data-acct-close>Not now</button></div>' +
+        '<p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
+    function acctCall(body) {
+      return client.functions.invoke('student-account', { body: body }).then(function (res) {
+        if (res.error) {
+          return (res.error.context && res.error.context.json ? res.error.context.json() : Promise.resolve({})).catch(function () { return {}; })
+            .then(function (j) { throw new Error(j.error || 'Something went wrong. Please try again.'); });
+        }
+        if (res.data && res.data.error) throw new Error(res.data.error);
+        return res.data;
+      });
+    }
+    document.addEventListener('click', function (e) {
+      var card = e.target.closest('.intro-card');
+      if (!card) return;
+      var b = by(D.intros || [], 'id', card.dataset.id)[0];
+      var opener = e.target.closest('[data-acct-open]');
+      if (opener && b) {
+        var wrap = opener.closest('.intro-account');
+        wrap.innerHTML = acctFormHtml(b);
+        wrap.querySelector('input').focus();
+        return;
+      }
+      if (e.target.closest('[data-acct-close]')) { refresh(); return; }
+      var pv = e.target.closest('[data-acct-preview]');
+      if (pv) { Preview.open(pv.dataset.acctPreview); return; }
+      var cp = e.target.closest('[data-acct-copy]');
+      if (cp) {
+        var parts = cp.dataset.acctCopy.split('|');
+        var text = 'www.primemathstutoring.co.uk/portal\nEmail: ' + parts[0] + '\nPassword: ' + parts[1];
+        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { cp.textContent = 'Copied'; }, function () { cp.textContent = 'Select and copy them above'; });
+        return;
+      }
+      var np = e.target.closest('[data-acct-password]');
+      if (np) {
+        if (!confirm('Make a new password? The old one stops working straight away.')) return;
+        np.disabled = true;
+        acctCall({ action: 'password', student_id: np.dataset.acctPassword }).then(function (r) { shown[r.student_id] = r; return refresh(); })
+          .catch(function (err) { np.disabled = false; alert(err.message); });
+        return;
+      }
+      var rm = e.target.closest('[data-acct-remove]');
+      if (rm) {
+        if (!confirm('Delete this account? Only do this if they aren\'t going ahead. It can\'t be undone.')) return;
+        rm.disabled = true;
+        acctCall({ action: 'remove', booking_id: rm.dataset.acctRemove }).then(refresh).catch(function (err) { rm.disabled = false; alert(err.message); });
+      }
+    });
+    document.addEventListener('submit', function (e) {
+      var f = e.target;
+      if (!f.classList.contains('acct-form')) return;
+      e.preventDefault();
+      if (!f.login.value.trim()) return say(f, 'Add a login email.', 'error');
+      busy(f, true); say(f, 'Setting it up…');
+      acctCall({ action: 'create', booking_id: f.dataset.id, login_email: f.login.value.trim(), parent_name: f.pname.value.trim(), parent_email: f.pemail.value.trim() })
+        .then(function (r) { shown[r.student_id] = r; return refresh(); })
+        .catch(function (err) { busy(f, false); say(f, err.message, 'error'); });
+    });
+
     // --- Bookings -------------------------------------------------------------------------------------
     function bookingCard(b) {
       var past = new Date(b.ends_at).getTime() < Date.now();
@@ -2086,6 +2247,7 @@
           var v = f[0] === 'Email' ? '<a href="mailto:' + esc(f[1]) + '">' + esc(f[1]) + '</a>' : f[0] === 'Phone' ? '<a href="tel:' + esc(f[1].replace(/[^\d+]/g, '')) + '">' + esc(f[1]) + '</a>' : esc(f[1]);
           return '<div><dt>' + f[0] + '</dt><dd>' + v + '</dd></div>';
         }).join('') + '</dl>' +
+        accountHtml(b) +
         (b.status === 'booked' && !past && profileOf(b.tutor_id) ? ownerHtml(b) : '') +
         (b.notes ? '<p class="intro-notes"><strong>From the family:</strong> ' + multiline(b.notes) + '</p>' : '') +
         (b.status === 'booked' && !past ? (b.meet_link

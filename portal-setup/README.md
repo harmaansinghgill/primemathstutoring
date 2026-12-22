@@ -60,6 +60,8 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `functions/payments/` | The Edge Function that talks to Stripe |
 | `cancellations.sql` | Part 9: cancelling lessons. When they told us, why, and whether the tutor chose to charge it as a late cancellation |
 | `resource-folders.sql` | Part 10: folders for resources (each file has a folder path, like A level/Pure/Integration) |
+| `intro-accounts.sql` | Part 11: links an intro booking to the account made from it |
+| `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
 
@@ -227,6 +229,21 @@ What matters is how much notice they gave and why. Both are saved with the lesso
    Families who set up in test mode need to set up again.
 
 ## Adding a student after their intro call
+
+**The quick way:** in the **Intro calls** tab, press **Set up their account** on their call. Check the login email
+(the student's or the parent's) and the parent's details, then **Create account**. It:
+
+- makes their login (nothing is emailed) and shows a temporary password to copy into your welcome message;
+- fills in their card from the booking: name, subject, tutor (whoever takes the call), the usual price for the level,
+  the parent's details, and a tutor note with their year, exam board, grades and what the family said;
+- gives you **Preview their student area**, to share your screen on the call and show them their own area;
+- has **New password** if they lose it, and **Delete account** if they don't go ahead (only while the account is
+  unused: no lessons, homework, messages or payments).
+
+Then add their weekly lesson in the **Lessons** tab. The function uses Supabase's admin key, which Supabase gives
+to Edge Functions itself; it never leaves Supabase.
+
+**By hand:**
 
 1. **Authentication**, then **Users**, then **Add user**, then **Create new user**: their email, a temporary password, and tick **Auto Confirm User**.
 2. In the tutor area, open **Students** and refresh. Add their name, subjects and tutor, and a parent's email if they'd like updates. Then save.

@@ -1361,3 +1361,26 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
   .res-actions { flex-wrap: wrap; }
   .lib-folders { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+/* Intro calls: their account, made from the booking */
+.intro-account { display: grid; gap: 0.6rem; padding: 0.75rem 0.9rem; border: 1px dashed var(--line); border-radius: 12px; }
+.intro-account.is-made { border-style: solid; border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
+.intro-account p { margin: 0; }
+.acct-form { display: grid; gap: 0.85rem; }
+.acct-password { display: grid; gap: 0.35rem; justify-items: start; padding: 0.75rem 0.9rem; border-radius: 10px; background: color-mix(in srgb, var(--brand) 9%, var(--card)); }
+.acct-password p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
+.acct-pw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.05rem; letter-spacing: 0.04em; user-select: all; }
+
+/* Previewing a student's area */
+.has-preview, .has-preview body { overflow: hidden; }
+.preview-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 1rem; background: color-mix(in srgb, #000 70%, transparent); }
+.preview-box { width: min(72rem, 100%); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); display: grid; grid-template-rows: auto minmax(0, 1fr); border: 1px solid var(--brand); border-radius: var(--radius); background: var(--paper); overflow: hidden; box-shadow: 0 30px 80px -20px #000; }
+.preview-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; padding: 0.9rem 1.2rem; border-bottom: 1px solid var(--line); background: var(--card); }
+.preview-top p { margin: 0; }
+.preview-title { font-weight: 600; }
+.preview-page { overflow: auto; padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 2.5rem; }
+.preview-page .portal-head { margin-bottom: 1.25rem; }
+.preview-tabs { margin-bottom: 1.5rem; }
+.preview-tabs button[aria-current="true"] { background: color-mix(in srgb, var(--brand) 22%, transparent); color: var(--ink); }
+@media (max-width: 560px) { .preview-overlay { padding: 0; } .preview-box { max-height: 100dvh; height: 100dvh; border-radius: 0; } }
+.intro-account .form-status:empty { display: none; }
