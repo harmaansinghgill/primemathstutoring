@@ -109,7 +109,7 @@
       b2.setAttribute('aria-pressed', k === day ? 'true' : 'false');
       b2.setAttribute('aria-label', dayName(k, true) + ' ' + dayNum(k) + ' ' + month(k, true) + (n ? ', ' + n + ' free times' : ', no free times'));
       b2.innerHTML = '<span class="slot-dow"></span><span class="slot-num"></span><span class="slot-count"></span>';
-      b2.children[0].textContent = relative(k) ? 'Tmrw' : dayName(k);
+      b2.children[0].textContent = k === keys[0] && k === ukKey(new Date()) ? 'Today' : relative(k) ? 'Tmrw' : dayName(k);
       b2.children[1].textContent = dayNum(k);
       b2.children[2].textContent = n ? n + ' free' : 'Full';
       b2.addEventListener('click', function () { day = k; render(); });

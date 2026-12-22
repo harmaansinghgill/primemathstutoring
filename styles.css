@@ -679,7 +679,22 @@ a.doc-toc-row:hover .doc-toc-text { text-decoration: underline; }
 .doc-body ul, .doc-body ol { margin: 0 0 1rem; padding-left: 1.5rem; }
 .doc-body li { margin: 0.35rem 0; }
 .doc-body li > p { margin: 0; }
-.doc-table { overflow-x: auto; margin: 1.5rem 0; }
+.doc-table { overflow-x: auto; margin: 1.5rem 0;
+  /* a soft shadow on whichever side has more table to scroll to */
+  background: linear-gradient(to right, var(--doc-paper) 30%, transparent), linear-gradient(to left, var(--doc-paper) 30%, transparent) 100% 0,
+    radial-gradient(farthest-side at 0 50%, rgba(0,0,0,.16), transparent), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,.16), transparent) 100% 0;
+  background-repeat: no-repeat; background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%; background-attachment: local, local, scroll, scroll; }
+/* On phones each row becomes a small card: the first cell as its title, then "Heading  value" lines */
+@media (max-width: 600px) {
+  .doc-table { background: none; }
+  .doc-table thead { display: none; }
+  .doc-table tr { display: grid; gap: 0.3rem; padding: 0.75rem 0.25rem; border-bottom: 1px solid var(--doc-line); }
+  .doc-table tr:last-child { border-bottom: 0; }
+  .doc-table td, .doc-table th, .doc-table th:first-child, .doc-table td:first-child { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0.75rem; padding: 0; }
+  .doc-table td::before, .doc-table th::before { content: attr(data-label); color: var(--doc-ink-2); font-size: 0.875rem; }
+  .doc-table tbody > tr > :first-child { display: block; font-weight: 600; }
+  .doc-table tbody > tr > :first-child::before { content: none; }
+}
 .doc-table table { width: 100%; border-collapse: collapse; font-size: 0.94rem; line-height: 1.5; border-top: 1.5px solid var(--doc-ink); border-bottom: 1.5px solid var(--doc-ink); }
 .doc-table th { text-align: left; font-weight: 600; border-bottom: 1px solid var(--doc-ink); }
 .doc-table th, .doc-table td { padding: 0.5rem 0.75rem; vertical-align: top; }
@@ -1335,11 +1350,11 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 /* Resources: folders, a path at the top, and search */
 .share-box { margin-bottom: 1.5rem; }
 .share-box .form { margin-top: 1rem; }
-.lib { display: grid; gap: 1rem; }
+.lib { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .lib-bar { display: flex; gap: 0.6rem; align-items: center; }
 .lib-search { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 1rem 0 2.5rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8a90' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 0.9rem center / 1.1rem no-repeat; color: var(--ink); font: inherit; }
 .lib-search:focus { outline: none; border-color: var(--brand); }
-.lib-body { display: grid; gap: 1rem; }
+.lib-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .lib-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; font-size: 0.95rem; }
 .lib-crumbs button:not(.text-button) { background: none; border: 0; padding: 0.15rem 0.2rem; color: var(--brand); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .lib-crumbs button[aria-current="page"] { color: var(--ink); font-weight: 600; text-decoration: none; cursor: default; }
