@@ -12,6 +12,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 - **Marks and feedback**: their own marking, the tutor's marking and the total.
 - **Comments** under each piece of homework, and a **Messages** tab for talking to their tutor, with photos and files.
 - **Resources**: slides, notes and the full guides.
+- **Can't make it?** on their next lesson card: pick the lesson, say why, and add a note. They're told straight away how much notice that is, and whether it could still be charged. They can undo it until the lesson starts.
 - **The bell** at the top: everything new, in one list.
 - **Settings**: which emails they get, and their password.
 
@@ -35,6 +36,8 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 | Straight after an intro call is booked, the day before, and about an hour before | The family (see "Fewer no-shows" below) |
 | It's marked | The student and their parent, with the mark |
 | A message or comment is sent | The other side (never parents) |
+| A student cancels a lesson | Their tutor, with the reason and how much notice they gave (always emailed) |
+| A tutor cancels a future lesson | The student (always emailed) |
 
 Each person gets at most one email every couple of minutes, listing everything new, with a button straight to it. Several messages in a row are grouped into one notice. Reminders go out at about 4pm UK time.
 
@@ -55,6 +58,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `intro-reminders.sql` | Part 6: fewer no-shows. Notes which WhatsApp reminders have been sent, and when the family's intro emails are due |
 | `payments.sql` | Part 8: paying for lessons. Prices, each family's Stripe details (only the last four digits), the lesson register and the charging schedule |
 | `functions/payments/` | The Edge Function that talks to Stripe |
+| `cancellations.sql` | Part 9: cancelling lessons. When they told us, why, and whether the tutor chose to charge it as a late cancellation |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
 
@@ -184,6 +188,26 @@ sends back, like "Direct Debit, account ending 2345".
 5. A Direct Debit takes about three working days to clear; the register shows "Direct Debit going through" until then.
    If a payment fails, the tutor and admins are told. An admin can **Try again**, or press **Don't charge**.
 6. To refund a paid lesson, an admin presses **Refund** in the register.
+
+**Cancellations** (Part 9, `cancellations.sql`)
+
+What matters is how much notice they gave and why. Both are saved with the lesson.
+
+- A student cancels from **Can't make it?** on their next lesson card. The time they press it is the notice time.
+  Reasons: ill, family emergency, school event or trip, exams or revision, holiday, forgot or didn't turn up, something else.
+- A tutor can record one too: **Cancel** on a lesson in **Next 7 days**, or **No, it was cancelled** on a lesson waiting
+  in the register. The form asks **When did they tell you?** (say a WhatsApp at 3pm), so the notice is right. Tutors
+  also have the reason **Tutor couldn't make it**.
+- Each cancellation then waits under **Cancellations: charge or not?** in the Lessons tab, showing the notice, the
+  reason and the note, with a suggestion:
+  - 24 hours' notice or more: don't charge
+  - ill or a family emergency: don't charge
+  - the tutor cancelled: don't charge
+  - anything else with less than 24 hours' notice, or none: charge
+- The tutor always makes the final call: **Don't charge**, or **Charge as a late cancellation** (the full lesson price,
+  taken from 10am the day after, and labelled "late cancellation" on the family's receipt). **It happened after all**
+  and **Undo the cancellation** are there too.
+- Families see all of this in their Payments tab, along with a line about the 24-hour rule.
 
 **Prices** are set per student in the **Students** tab ("Price per hour"). A student with no price is never charged.
 

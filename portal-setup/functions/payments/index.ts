@@ -8,7 +8,7 @@
 //   POST {action:"setup", student_id?}   a student (for themselves) or a tutor (for any student): returns
 //                                         the address of Stripe's secure page for setting up payments
 //   GET  ?done=cs_...                    Stripe, when the family has finished: saves it, shows "thank you"
-//   POST {action:"run"}                  the scheduler (x-pmt-secret): charges lessons marked as happened,
+//   POST {action:"run"}                  the scheduler (x-pmt-secret): charges lessons marked as happened (or late cancellations),
 //                                         and checks on Direct Debits still going through
 //   POST {action:"refund", session_id}   an admin: refunds a paid lesson
 //   POST {action:"retry", session_id}    an admin: tries a failed payment again at the next run
@@ -185,14 +185,14 @@ async function chargeDue() {
       and extract(hour from now() at time zone 'Europe/London') >= 10
       and s.id in (
         select id from public.lesson_sessions
-        where status = 'happened' and charge_status is null and charge_claimed_at is null
+        where status in ('happened', 'late_cancel') and charge_status is null and charge_claimed_at is null
           and (starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date
         order by starts_at limit 25 for update skip locked)
     returning s.*, b.stripe_customer_id, b.payment_method_id, b.method_type, b.mandate_id, p.hourly_rate_pence, p.full_name`;
   let charged = 0;
   for (const s of rows) {
     const amount = Math.round(s.hourly_rate_pence * s.minutes / 60);
-    const what = `${s.subject || 'Maths'} lesson, ${ukDate(new Date(s.starts_at))} (${s.minutes} min)`;
+    const what = `${s.subject || 'Maths'} lesson, ${ukDate(new Date(s.starts_at))} (${s.minutes} min)${s.status === 'late_cancel' ? ', late cancellation' : ''}`;
     try {
       const pi = await stripe('POST', 'payment_intents', {
         amount, currency: 'gbp', customer: s.stripe_customer_id, payment_method: s.payment_method_id,
