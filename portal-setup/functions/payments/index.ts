@@ -25,6 +25,13 @@ const PUBLIC_KEY = Deno.env.get('SUPABASE_ANON_KEY') || 'sb_publishable_Cphe2mLK
 const SITE = 'https://www.primemathstutoring.co.uk';
 const KEY = Deno.env.get('STRIPE_SECRET_KEY') || '';
 const MODE = KEY.startsWith('sk_live_') || KEY.startsWith('rk_live_') ? 'live' : KEY ? 'test' : null;
+const LIVE = MODE === 'live';
+
+// Details saved with the sandbox key mean nothing to the live key. Once live, forget them, so those
+// families see "Set up payments" again. (Live details are never removed while testing: they're just skipped.)
+async function dropTestDetails() {
+  if (LIVE) await sql`delete from public.billing_accounts where not livemode`;
+}
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -101,7 +108,9 @@ async function tellStaff(studentId: string, title: string, body: string, dedupe:
 async function setupLink(studentId: string) {
   const [p] = await sql`select id, email, full_name, parent_email, parent_name, role from public.profiles where id = ${studentId}`;
   if (!p || p.role !== 'student') throw new Error('Not a student.');
+  await dropTestDetails();
   let [b] = await sql`select * from public.billing_accounts where student_id = ${studentId}`;
+  if (b && b.livemode !== LIVE) throw new Error('This family set up payments with the live Stripe account. Switch back to the live key to change it.');
   if (!b) {
     // The family's Stripe record. Stripe emails Direct Debit notices to whoever fills in the form.
     const cus = await stripe('POST', 'customers', {
@@ -109,8 +118,8 @@ async function setupLink(studentId: string) {
       name: p.parent_name || p.full_name || undefined,
       description: 'Prime Maths Tutoring: ' + (p.full_name || p.email),
       metadata: { student_id: studentId },
-    }, 'customer-' + studentId);
-    [b] = await sql`insert into public.billing_accounts (student_id, stripe_customer_id) values (${studentId}, ${cus.id})
+    }, 'customer-' + (LIVE ? 'live-' : '') + studentId);
+    [b] = await sql`insert into public.billing_accounts (student_id, stripe_customer_id, livemode) values (${studentId}, ${cus.id}, ${LIVE})
       on conflict (student_id) do update set updated_at = now() returning *`;
   }
   const cs = await stripe('POST', 'checkout/sessions', {
@@ -133,7 +142,7 @@ async function saveCheckout(id: string): Promise<'saved' | 'open' | 'expired' | 
   const cs = await stripe('GET', 'checkout/sessions/' + encodeURIComponent(id), { expand: ['setup_intent.payment_method'] });
   const studentId = cs.metadata?.student_id;
   const [b] = studentId ? await sql`select * from public.billing_accounts where student_id = ${studentId}` : [];
-  if (!b || b.stripe_customer_id !== cs.customer) return 'failed';
+  if (!b || b.stripe_customer_id !== cs.customer || b.livemode !== LIVE) return 'failed';
   if (cs.status === 'expired') {
     await sql`update public.billing_accounts set pending_checkout_id = null,
       status = case when status = 'pending' then 'none' else status end, updated_at = now()
@@ -172,7 +181,7 @@ async function chargeDue() {
   const rows = await sql`
     update public.lesson_sessions s set charge_claimed_at = now()
     from public.billing_accounts b, public.profiles p
-    where b.student_id = s.student_id and b.status = 'active' and p.id = s.student_id and p.hourly_rate_pence > 0
+    where b.student_id = s.student_id and b.status = 'active' and b.livemode = ${LIVE} and p.id = s.student_id and p.hourly_rate_pence > 0
       and extract(hour from now() at time zone 'Europe/London') >= 10
       and s.id in (
         select id from public.lesson_sessions
@@ -230,7 +239,8 @@ async function checkProcessing() {
 
 async function runAll() {
   const done = { setups: 0, checked: 0, charged: 0 };
-  for (const b of await sql`select pending_checkout_id from public.billing_accounts where pending_checkout_id is not null limit 25`) {
+  await dropTestDetails();
+  for (const b of await sql`select pending_checkout_id from public.billing_accounts where pending_checkout_id is not null and livemode = ${LIVE} limit 25`) {
     try {
       const r = await saveCheckout(b.pending_checkout_id);
       if (r === 'saved') done.setups++;
@@ -260,7 +270,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || '');
 
-    if (action === 'info') return json({ mode: MODE });
+    if (action === 'info') { await dropTestDetails(); return json({ mode: MODE }); }
 
     if (action === 'run') {
       const given = req.headers.get('x-pmt-secret') || '';

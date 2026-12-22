@@ -155,3 +155,7 @@ select cron.schedule('pmt-payments', '3,23,43 * * * *', $$
     timeout_milliseconds := 60000)
   where public.payments_due();
 $$);
+
+-- Added later (migration payments_livemode): which Stripe mode the family's details were saved in.
+alter table public.billing_accounts add column if not exists livemode boolean not null default false;
+comment on column public.billing_accounts.livemode is 'true when set up with the live Stripe key, false for the sandbox';
