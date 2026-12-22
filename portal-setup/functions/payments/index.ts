@@ -191,7 +191,9 @@ async function chargeDue() {
     returning s.*, b.stripe_customer_id, b.payment_method_id, b.method_type, b.mandate_id, p.hourly_rate_pence, p.full_name`;
   let charged = 0;
   for (const s of rows) {
-    const amount = Math.round(s.hourly_rate_pence * s.minutes / 60);
+    // A late cancellation is charged the fee the tutor chose; a lesson that happened, the full price.
+    const amount = s.status === 'late_cancel' && s.cancel_fee_pence != null ? s.cancel_fee_pence : Math.round(s.hourly_rate_pence * s.minutes / 60);
+    if (amount <= 0) { await sql`update public.lesson_sessions set charge_claimed_at = null, status = 'cancelled' where id = ${s.id}`; continue; }
     const what = `${s.subject || 'Maths'} lesson, ${ukDate(new Date(s.starts_at))} (${s.minutes} min)${s.status === 'late_cancel' ? ', late cancellation' : ''}`;
     try {
       const pi = await stripe('POST', 'payment_intents', {

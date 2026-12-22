@@ -190,6 +190,7 @@
       staff ? client.rpc('google_meet_status') : Promise.resolve({ data: null }),
       client.from('billing_accounts').select('*'),
       client.from('lesson_sessions').select('*').order('starts_at', { ascending: false }).limit(staff ? 400 : 120),
+      client.from('business_settings').select('*'),
     ]);
     return Promise.all([Promise.all(q), extra]).then(function (all) {
       var r = all[0];
@@ -213,6 +214,7 @@
       D.lessons = all[1][0].error ? [] : all[1][0].data;
       D.meet = all[1][1].data || { connected: false };
       D.billing = all[1][2].error ? [] : all[1][2].data;
+      D.business = (!all[1][4].error && all[1][4].data && all[1][4].data[0]) || { late_cancel_percent: 100 };
       D.sessions = all[1][3].error ? [] : all[1][3].data;
     });
   }
@@ -1247,7 +1249,18 @@
     function lengthText(m) { return m % 60 ? (m >= 60 ? Math.floor(m / 60) + 'h ' : '') + (m % 60) + ' min' : (m / 60) + (m === 60 ? ' hour' : ' hours'); }
     function billingOf(id) { return by(D.billing || [], 'student_id', id)[0] || null; }
     function rateOf(id) { var p = id === me.id ? me : profileOf(id); return p && p.hourly_rate_pence ? p.hourly_rate_pence : 0; }
-    function amountOf(s) { return s.amount_pence != null ? s.amount_pence : Math.round(rateOf(s.student_id) * s.minutes / 60); }
+    function fullPrice(s) { return Math.round(rateOf(s.student_id) * s.minutes / 60); }
+    function feePercent() { return D.business ? D.business.late_cancel_percent : 100; }
+    function defaultFee(s) { return Math.round(fullPrice(s) * feePercent() / 100); }
+    function amountOf(s) {
+      if (s.amount_pence != null) return s.amount_pence;
+      if (s.status === 'late_cancel' && s.cancel_fee_pence != null) return s.cancel_fee_pence;
+      return fullPrice(s);
+    }
+    function feeRule() {
+      var p = feePercent();
+      return p >= 100 ? 'the full lesson price' : p <= 0 ? 'nothing' : p + '% of the lesson price';
+    }
     function chargeDay(s) {
       var d = new Date(new Date(s.starts_at).getTime() + 24 * 3600000);
       return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(d);
@@ -1339,7 +1352,7 @@
         '<h2 class="portal-section-title">Paying for lessons</h2>' +
         '<div class="window"><div class="form pay-box">' + box +
         (rate ? '<p class="portal-muted portal-small">Your lessons are ' + money(rate) + ' an hour.</p>' : '') +
-        '<p class="portal-muted portal-small">Can\'t make a lesson? Cancel it from &ldquo;Your next lesson&rdquo; on the Homework tab. With 24 hours\' notice or more it\'s free. With less, it may still be charged, unless you\'re ill or it\'s an emergency.</p>' +
+        '<p class="portal-muted portal-small">Can\'t make a lesson? Cancel it from &ldquo;Your next lesson&rdquo; on the Homework tab. With 24 hours\' notice or more it\'s free. With less, a late cancellation fee (' + feeRule() + ') may be charged, unless you\'re ill or it\'s an emergency.</p>' +
         '<p class="form-status" role="status" aria-live="polite"></p></div></div>' +
         '<h2 class="portal-section-title">Your lessons</h2>' +
         (list.length ? '<ul class="pay-list">' + list.map(function (x) {
@@ -1367,7 +1380,11 @@
           // A cancellation waiting for the tutor's decision, with the house rule's suggestion first.
           var sg = suggestion(x);
           var no = '<button type="button" class="' + (sg.charge ? 'text-button' : 'btn btn-small') + '" data-mark="cancelled" data-id="' + id + '">Don\'t charge</button>';
-          var yes = '<button type="button" class="' + (sg.charge ? 'btn btn-small' : 'text-button') + '" data-mark="late_cancel" data-id="' + id + '">Charge' + (amt ? ' ' + money(amt) : '') + ' as a late cancellation</button>';
+          var full = fullPrice(x);
+          var yes = '<span class="fee-box"><label class="fee-input"><span>Fee £</span><input type="number" inputmode="decimal" min="0" step="0.01"' + (full ? ' max="' + (full / 100).toFixed(2) + '"' : '') +
+            ' value="' + (defaultFee(x) / 100).toFixed(2) + '" data-fee aria-label="Late cancellation fee in pounds"></label>' +
+            (full ? '<span class="portal-muted portal-small">of ' + money(full) + '</span>' : '') +
+            '<button type="button" class="' + (sg.charge ? 'btn btn-small' : 'text-button') + '" data-mark="late_cancel" data-id="' + id + '">Charge as a late cancellation</button></span>';
           acts = '<p class="pay-suggest">Suggested: <strong>' + (sg.charge ? 'charge' : 'don\'t charge') + '</strong> (' + esc(sg.why) + ')</p>' +
             (sg.charge ? yes + no : no + yes) +
             (new Date(x.starts_at) <= new Date() ? '<button type="button" class="text-button" data-mark="happened" data-id="' + id + '">It happened after all</button>' : '') +
@@ -1388,14 +1405,32 @@
       };
       return '<div class="register-wrap"><div data-pay-banner>' + testBanner() + '</div>' +
         (cancels.length ? '<section class="register"><h2 class="portal-section-title">Cancellations: charge or not?</h2>' +
-          '<p class="portal-muted portal-small">The suggestion follows the 24-hour rule: free with 24 hours\' notice or more, or if they\'re ill or it\'s an emergency. You make the final call. Charged ones go out from 10am the day after the lesson.</p>' +
+          '<p class="portal-muted portal-small">The suggestion follows the 24-hour rule: free with 24 hours\' notice or more, or if they\'re ill or it\'s an emergency. You make the final call, and can change the fee for each one. Charged ones go out from 10am the day after the lesson.</p>' +
           '<ul class="pay-list">' + cancels.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') +
         (check.length ? '<section class="register"><h2 class="portal-section-title">Did these lessons happen?</h2>' +
           '<p class="portal-muted portal-small">Only lessons marked as happened are charged, from 10am the next morning.</p>' +
           '<ul class="pay-list">' + check.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') +
         (recent.length ? '<details class="recent" data-keep="lessons-register"' + (check.length || cancels.length ? '' : ' open') + '><summary><h2 class="portal-section-title">Lesson register and payments</h2></summary>' +
-          '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul></details>' : '') + '</div>';
+          '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul></details>' : '') + feeSettingHtml() + '</div>';
     }
+
+    // The default late cancellation fee: an admin sets it; tutors see it.
+    function feeSettingHtml() {
+      if (me.role !== 'admin') return '<p class="portal-muted portal-small fee-setting">Late cancellation fee: ' + feeRule() + ' by default (set by an admin).</p>';
+      return '<form class="fee-setting" data-fee-setting><label for="fee-pct">Late cancellation fee, by default:</label>' +
+        '<span class="fee-input"><input id="fee-pct" name="pct" type="number" inputmode="numeric" min="0" max="100" step="5" value="' + feePercent() + '"><span>% of the lesson price</span></span>' +
+        '<button class="btn btn-small" type="submit">Save</button><span class="form-status portal-small" role="status" aria-live="polite"></span></form>';
+    }
+    document.addEventListener('submit', function (e) {
+      var f = e.target;
+      if (!f.hasAttribute || !f.hasAttribute('data-fee-setting')) return;
+      e.preventDefault();
+      var v = Math.round(Number(f.pct.value));
+      if (!(v >= 0 && v <= 100)) return say(f, 'Choose 0 to 100.', 'error');
+      busy(f, true);
+      client.rpc('set_late_cancel_percent', { p_percent: v }).then(check).then(function () { D.business.late_cancel_percent = v; return refresh(); })
+        .catch(function (err) { busy(f, false); say(f, friendly(err), 'error'); });
+    });
 
     // --- The cancel form: students cancel ahead; tutors record one (and when they were told) ---
     function cancelOf(lessonId, key) {
@@ -1436,7 +1471,7 @@
       var text = (form.hasAttribute('data-staff') ? 'They gave ' : 'That\'s ') + noticeText(m) + '.';
       if (form.hasAttribute('data-staff')) {
         if (c.reason) { var sg = suggestion({ starts_at: c.starts, cancelled_at: c.told, cancel_reason: c.reason }); text += ' Suggested: ' + (sg.charge ? 'charge' : 'don\'t charge') + ' (' + sg.why + '). You decide next.'; }
-      } else if (m < 1440) text += ' With under 24 hours\' notice the lesson may still be charged, unless you\'re ill or it\'s an emergency.';
+      } else if (m < 1440) text += feePercent() > 0 ? ' With under 24 hours\' notice, a late cancellation fee (' + feeRule() + ') may be charged, unless you\'re ill or it\'s an emergency.' : '';
       else text += ' Cancelling with 24 hours\' notice or more is free.';
       el.textContent = text;
       el.classList.toggle('is-warn', !form.hasAttribute('data-staff') && m < 1440);
@@ -1529,8 +1564,17 @@
       }
       var mark = e.target.closest('[data-mark]');
       if (mark) {
+        var args = { p_id: mark.dataset.id, p_status: mark.dataset.mark };
+        if (mark.dataset.mark === 'late_cancel') {
+          var box = mark.closest('.pay-row').querySelector('[data-fee]');
+          var pence = Math.round(Number(String(box.value).replace(/[£,\s]/g, '')) * 100);
+          if (!(pence >= 0)) { box.focus(); return alert('Type the fee in pounds, like 15 or 12.50.'); }
+          if (box.max && pence > Math.round(Number(box.max) * 100)) { box.focus(); return alert('The fee can\'t be more than the lesson price.'); }
+          if (pence === 0 && !confirm('A fee of £0 means not charging. Mark it as not charged?')) return;
+          args.p_fee_pence = pence;
+        }
         mark.disabled = true;
-        client.rpc('mark_lesson', { p_id: mark.dataset.id, p_status: mark.dataset.mark }).then(check).then(refresh)
+        client.rpc('mark_lesson', args).then(check).then(refresh)
           .catch(function (err) { mark.disabled = false; alert(friendly(err)); });
         return;
       }

@@ -162,3 +162,77 @@ language sql stable security definer set search_path = public as $$
         and (s.starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date));
 $$;
 revoke execute on function public.payments_due() from public, anon, authenticated;
+
+-- ---- The late cancellation fee: Harmaan sets a default, and each charge can be changed --------------
+-- The default is a percentage of the lesson price (100 = full price). When a tutor charges a late
+-- cancellation, the amount box starts at that, and they can change it for that one lesson.
+create table if not exists public.business_settings (
+  id boolean primary key default true check (id),
+  late_cancel_percent integer not null default 100 check (late_cancel_percent between 0 and 100),
+  updated_at timestamptz not null default now()
+);
+insert into public.business_settings (id) values (true) on conflict do nothing;
+alter table public.business_settings enable row level security;
+drop policy if exists "Everyone signed in can read the business settings" on public.business_settings;
+create policy "Everyone signed in can read the business settings" on public.business_settings for select to authenticated using (true);
+revoke insert, update, delete on public.business_settings from anon, authenticated;
+grant select on public.business_settings to authenticated;
+
+create or replace function public.set_late_cancel_percent(p_percent integer) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Only an admin can change this.' using errcode = 'P0001'; end if;
+  if p_percent is null or p_percent < 0 or p_percent > 100 then raise exception 'Choose a percentage from 0 to 100.' using errcode = 'P0001'; end if;
+  update public.business_settings set late_cancel_percent = p_percent, updated_at = now();
+end;
+$$;
+revoke execute on function public.set_late_cancel_percent(integer) from public, anon;
+grant execute on function public.set_late_cancel_percent(integer) to authenticated;
+
+alter table public.lesson_sessions add column if not exists cancel_fee_pence integer check (cancel_fee_pence >= 0);
+
+-- mark_lesson gains the fee. Charging £0 is the same as not charging.
+drop function if exists public.mark_lesson(uuid, text);
+create or replace function public.mark_lesson(p_id uuid, p_status text, p_fee_pence integer default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  s public.lesson_sessions;
+  v_full integer;
+  v_fee integer;
+  v_status text := p_status;
+begin
+  if not public.is_staff() then raise exception 'Only tutors can do that.' using errcode = 'P0001'; end if;
+  if p_status not in ('to_check', 'happened', 'cancelled', 'late_cancel') then raise exception 'Unknown choice.' using errcode = 'P0001'; end if;
+  select * into s from public.lesson_sessions where id = p_id for update;
+  if s.id is null then raise exception 'That lesson wasn''t found.' using errcode = 'P0001'; end if;
+  if s.charge_status in ('processing', 'paid') or (s.charge_claimed_at is not null and s.charge_status is null) then
+    raise exception 'This lesson has already been charged. An admin can refund it instead.' using errcode = 'P0001';
+  end if;
+  if p_status = 'late_cancel' and s.cancelled_at is null then
+    raise exception 'Record the cancellation first, with when they told you and why.' using errcode = 'P0001'; end if;
+  if p_status = 'happened' and s.starts_at > now() then
+    raise exception 'This lesson hasn''t happened yet.' using errcode = 'P0001'; end if;
+
+  if p_status = 'late_cancel' then
+    v_full := round(coalesce((select hourly_rate_pence from public.profiles where id = s.student_id), 0) * s.minutes / 60.0);
+    v_fee := coalesce(p_fee_pence, round(v_full * (select late_cancel_percent from public.business_settings) / 100.0));
+    if v_fee < 0 then raise exception 'The fee can''t be negative.' using errcode = 'P0001'; end if;
+    if v_full > 0 and v_fee > v_full then
+      raise exception 'The fee can''t be more than the lesson price (£%).', to_char(v_full / 100.0, 'FM999990.00') using errcode = 'P0001'; end if;
+    if v_fee = 0 then v_status := 'cancelled'; v_fee := null; end if;
+  end if;
+
+  update public.lesson_sessions
+    set status = v_status, marked_by = auth.uid(), marked_at = now(),
+        cancel_fee_pence = case when v_status = 'late_cancel' then v_fee else null end,
+        cancelled_at = case when v_status = 'happened' then null else cancelled_at end,
+        cancelled_by = case when v_status = 'happened' then null else cancelled_by end,
+        cancel_reason = case when v_status = 'happened' then null else cancel_reason end,
+        cancel_note = case when v_status = 'happened' then '' else cancel_note end,
+        charge_status = case when s.charge_status = 'failed' and v_status = 'cancelled' then null else charge_status end,
+        charge_error = case when v_status = 'cancelled' then null else charge_error end
+    where id = p_id;
+end;
+$$;
+revoke execute on function public.mark_lesson(uuid, text, integer) from public, anon;
+grant execute on function public.mark_lesson(uuid, text, integer) to authenticated;

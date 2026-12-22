@@ -204,8 +204,11 @@ What matters is how much notice they gave and why. Both are saved with the lesso
   - ill or a family emergency: don't charge
   - the tutor cancelled: don't charge
   - anything else with less than 24 hours' notice, or none: charge
-- The tutor always makes the final call: **Don't charge**, or **Charge as a late cancellation** (the full lesson price,
-  taken from 10am the day after, and labelled "late cancellation" on the family's receipt). **It happened after all**
+- The tutor always makes the final call: **Don't charge**, or **Charge as a late cancellation**. The fee box starts
+  at the default fee and can be changed for that one lesson (up to the lesson price; £0 means not charged). It's
+  taken from 10am the day after, and labelled "late cancellation" on the family's receipt.
+- **The default fee** is set by an admin at the bottom of the Lessons tab's register: a percentage of the lesson price
+  (100% to start with). Families see it in their Payments tab and when they cancel late. **It happened after all**
   and **Undo the cancellation** are there too.
 - Families see all of this in their Payments tab, along with a line about the 24-hour rule.
 
