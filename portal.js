@@ -1048,17 +1048,7 @@
       }).join('') : '<p class="empty">You haven\'t set any homework yet.</p>';
     },
 
-    homeworkForm: function () {
-      var subject = $('hw-subject').value;
-      var chosen = {};
-      $('hw-students').querySelectorAll('input').forEach(function (i) { chosen[i.value] = i.checked; });
-      var list = students().filter(function (p) { return (p.subjects || []).indexOf(subject) !== -1; });
-      $('hw-students').innerHTML = list.map(function (p) {
-        var on = chosen[p.id] === undefined ? true : chosen[p.id];
-        return '<label class="chip"><input type="checkbox" value="' + esc(p.id) + '"' + (on ? ' checked' : '') + '><span>' + esc(p.full_name || p.email) + '</span></label>';
-      }).join('');
-      $('hw-students-empty').hidden = list.length > 0;
-    },
+    homeworkForm: function () { HwPick.render(); },
 
     // Everything handed in and waiting, oldest first, like a marking pile
     marking: function (root) {
@@ -2000,7 +1990,98 @@
     return { render: render, renderBookings: renderBookings, upcoming: upcoming };
   })();
 
-  $('hw-subject').addEventListener('change', function () { $('hw-students').innerHTML = ''; StaffViews.homeworkForm(); });
+  // --- Choosing who homework is for: search and pick, so it still works with hundreds of students ------
+  var HwPick = (function () {
+    var picked = [];          // student ids, in the order they were added
+    var active = -1;          // highlighted option, for the keyboard
+    var shown = [];           // the options on screen
+    function subject() { return $('hw-subject').value; }
+    function takes(p) { return (p.subjects || []).indexOf(subject()) !== -1; }
+    function pool() { return students().filter(takes); }
+    function label(p) { return p.full_name || p.email; }
+    function mine() { return pool().filter(function (p) { return p.tutor_id === me.id; }); }
+
+    function render() {
+      picked = picked.filter(function (id) { var p = profileOf(id); return p && takes(p); });
+      $('hw-students').innerHTML = picked.map(function (id) {
+        var p = profileOf(id);
+        return '<span class="token"><input type="checkbox" value="' + esc(id) + '" checked hidden>' + esc(label(p)) +
+          '<button type="button" data-unpick="' + esc(id) + '" aria-label="Remove ' + esc(label(p)) + '">&times;</button></span>';
+      }).join('');
+      var left = mine().filter(function (p) { return picked.indexOf(p.id) === -1; });
+      var add = $('hw-add-mine');
+      add.hidden = !left.length;
+      add.textContent = picked.length || left.length < mine().length ? '+ Add the rest of my students (' + left.length + ')' : '+ Add all my students (' + left.length + ')';
+      $('hw-students-empty').hidden = pool().length > 0;
+      $('hw-search').disabled = !pool().length;
+      if (!$('hw-options').hidden) list();
+    }
+
+    function list() {
+      var q = $('hw-search').value.trim().toLowerCase();
+      var words = q.split(/\s+/).filter(Boolean);
+      shown = pool().filter(function (p) {
+        var hay = (label(p) + ' ' + (p.email || '')).toLowerCase();
+        return picked.indexOf(p.id) === -1 && words.every(function (w) { return hay.indexOf(w) !== -1; });
+      }).sort(function (a, b) {
+        var ra = a.tutor_id === me.id ? 0 : 1, rb = b.tutor_id === me.id ? 0 : 1;
+        if (q) { ra = ra * 2 + (label(a).toLowerCase().indexOf(q) === 0 ? 0 : 1); rb = rb * 2 + (label(b).toLowerCase().indexOf(q) === 0 ? 0 : 1); }
+        return ra - rb || label(a).localeCompare(label(b));
+      });
+      var more = shown.length - 8;
+      shown = shown.slice(0, 8);
+      if (active >= shown.length) active = shown.length - 1;
+      var box = $('hw-options');
+      box.innerHTML = shown.length ? shown.map(function (p, i) {
+        var with_ = p.tutor_id && p.tutor_id !== me.id ? 'With ' + firstName(nameOf(p.tutor_id)) : !p.tutor_id ? 'No tutor yet' : '';
+        return '<li role="option" id="hw-opt-' + i + '" data-pick="' + esc(p.id) + '" aria-selected="' + (i === active) + '"' + (i === active ? ' class="is-active"' : '') + '>' +
+          '<span>' + esc(label(p)) + '</span>' + (with_ ? '<span class="portal-muted">' + esc(with_) + '</span>' : '') + '</li>';
+      }).join('') + (more > 0 ? '<li class="picker-more" role="presentation">' + plural(more, 'more student') + ': keep typing to narrow it down</li>' : '')
+        : '<li class="picker-more" role="presentation">' + (q ? 'No student called that takes this subject.' : 'Everyone who takes this subject is already added.') + '</li>';
+      box.hidden = false;
+      $('hw-search').setAttribute('aria-expanded', 'true');
+      if (active >= 0) $('hw-search').setAttribute('aria-activedescendant', 'hw-opt-' + active); else $('hw-search').removeAttribute('aria-activedescendant');
+    }
+    function close() {
+      $('hw-options').hidden = true; active = -1;
+      $('hw-search').setAttribute('aria-expanded', 'false'); $('hw-search').removeAttribute('aria-activedescendant');
+    }
+    function pick(id) {
+      if (id && picked.indexOf(id) === -1) picked.push(id);
+      $('hw-search').value = ''; active = -1;
+      render(); list();
+    }
+
+    $('hw-search').addEventListener('focus', list);
+    $('hw-search').addEventListener('input', function () { active = 0; list(); });
+    $('hw-search').addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if ($('hw-options').hidden) list(); active = Math.min(active + 1, shown.length - 1); list(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); list(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (shown[active]) pick(shown[active].id); else if (shown.length === 1) pick(shown[0].id); }
+      else if (e.key === 'Escape') { if (!$('hw-options').hidden) { e.preventDefault(); close(); } }
+      else if (e.key === 'Backspace' && !this.value && picked.length) { picked.pop(); render(); }
+    });
+    // mousedown, not click, so the search box keeps focus
+    $('hw-options').addEventListener('mousedown', function (e) {
+      var li = e.target.closest('[data-pick]');
+      e.preventDefault();
+      if (li) pick(li.dataset.pick);
+    });
+    $('hw-search').addEventListener('blur', function () { setTimeout(close, 120); });
+    $('hw-students').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-unpick]');
+      if (!b) return;
+      picked = picked.filter(function (id) { return id !== b.dataset.unpick; });
+      render(); $('hw-search').focus();
+    });
+    $('hw-add-mine').addEventListener('click', function () {
+      mine().forEach(function (p) { if (picked.indexOf(p.id) === -1) picked.push(p.id); });
+      render();
+    });
+    return { render: render, clear: function () { picked = []; $('hw-search').value = ''; close(); render(); } };
+  })();
+
+  $('hw-subject').addEventListener('change', function () { StaffViews.homeworkForm(); });
   $('hw-self').addEventListener('input', function () { $('hw-self-more').hidden = !$('hw-self').value.trim(); });
 
   $('hw-form').addEventListener('submit', function (e) {
@@ -2037,7 +2118,7 @@
       busy(form, false);
       form.reset();
       $('hw-self-more').hidden = true;
-      $('hw-students').innerHTML = '';
+      HwPick.clear();
       say(form, 'Homework set. ' + (chosen.length === 1 ? 'Your student has' : 'Your students have') + ' been told.', 'success');
       return refresh();
     }).catch(function (err) {

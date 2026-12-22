@@ -235,7 +235,14 @@
               </fieldset>
               <fieldset class="field">
                 <legend>Set it for</legend>
-                <div class="chips" id="hw-students"></div>
+                <div class="picker">
+                  <div class="picked" id="hw-students" aria-live="polite"></div>
+                  <button type="button" class="text-button" id="hw-add-mine" hidden></button>
+                  <div class="picker-search">
+                    <input id="hw-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hw-options" aria-label="Search students" placeholder="Type a student's name" autocomplete="off" spellcheck="false">
+                    <ul class="picker-options" id="hw-options" role="listbox" aria-label="Students" hidden></ul>
+                  </div>
+                </div>
                 <p class="portal-muted portal-small" id="hw-students-empty" hidden>No students take this subject yet. Add the subject to a student in the Students tab.</p>
               </fieldset>
               <p class="portal-muted portal-small">Students get a notification and an email, then reminders 7 days, 3 days and 1 day before it's due.</p>

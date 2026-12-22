@@ -1280,3 +1280,23 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .register-wrap { margin-bottom: 2rem; }
 .register-wrap:empty, .register-wrap > [data-pay-banner]:only-child:empty { display: none; }
 .register-wrap .recent { margin-top: 0; }
+
+/* Homework: search and pick students */
+.picker { display: grid; gap: 0.6rem; }
+.picked { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.picked:empty { display: none; }
+.token { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.3rem 0.35rem 0.3rem 0.8rem; border: 1px solid var(--brand); border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 16%, transparent); color: var(--ink); font-size: 0.92rem; }
+.token button { width: 1.6rem; height: 1.6rem; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.token button:hover, .token button:focus-visible { background: color-mix(in srgb, var(--brand) 30%, transparent); color: var(--ink); }
+.picker-search { position: relative; }
+.picker-search input { width: 100%; }
+.picker-options { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 0.3rem; list-style: none;
+  max-height: 18rem; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35); }
+.picker-options [role="option"] { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 0.75rem; border-radius: 8px; cursor: pointer; }
+.picker-options [role="option"]:hover, .picker-options .is-active { background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.picker-options .portal-muted { font-size: 0.85rem; }
+.picker-more { padding: 0.6rem 0.75rem; color: var(--ink-2); font-size: 0.88rem; }
+#hw-add-mine { justify-self: start; }
+/* The form card hides overflow, so the list opens in place and pushes the form down */
+.picker-options { position: static; margin-top: 0.4rem; box-shadow: none; }
