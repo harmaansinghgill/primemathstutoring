@@ -875,6 +875,14 @@ html:has(.print-doc), .print-doc { background: #FFFFFF; }
 .recent > summary::after, details.portal-note > summary::after { content: " +"; color: var(--ink-2); }
 .recent[open] > summary::after, details.portal-note[open] > summary::after { content: " \2212"; }
 .student-form-head { display: grid; gap: 0.2rem; }
+.student-card { border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.student-card > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.9rem 1.2rem; }
+.student-card > summary::-webkit-details-marker { display: none; }
+.student-card > summary::after { content: "+"; color: var(--ink-2); margin-left: auto; }
+.student-card[open] > summary::after { content: "\2212"; }
+.student-card[open] > summary { border-bottom: 1px solid var(--line); }
+.student-sum-name { font-weight: 600; font-size: 1.05rem; }
+.student-card > .student-form { border: 0; border-radius: 0 0 14px 14px; box-shadow: none; }
 .student-form-head h3 { font-size: 1.1rem; }
 
 /* Student area: conversations */

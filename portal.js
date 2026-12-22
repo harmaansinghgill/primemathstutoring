@@ -226,6 +226,7 @@
     var t = by(D.staffNames, 'id', id)[0];
     return t ? t.full_name : 'Your tutor';
   }
+  var StudentsView = { whose: 'mine' };
   function students() { return D.profiles.filter(function (p) { return p.role === 'student'; }); }
   function staffList() { return D.profiles.filter(function (p) { return p.role !== 'student'; }); }
   function homeworkById(id) { return by(D.homework, 'id', id)[0]; }
@@ -1104,9 +1105,19 @@
     },
 
     students: function () {
-      var list = D.profiles.filter(function (p) { return p.id !== me.id; });
+      // "My students" shows your own students (and anyone without a tutor yet), each folded up.
+      // "Everyone" adds the other tutors' students and the tutor accounts.
+      var all = D.profiles.filter(function (p) { return p.id !== me.id; });
+      var mineOnly = StudentsView.whose === 'mine';
+      var list = all.filter(function (p) { return !mineOnly || (p.role === 'student' && (p.tutor_id === me.id || !p.tutor_id)); });
+      var rank = function (p) { return p.role !== 'student' ? 3 : !p.tutor_id ? 0 : p.tutor_id === me.id ? 1 : 2; };
+      list.sort(function (a, b) { return rank(a) - rank(b) || (a.full_name || a.email).localeCompare(b.full_name || b.email); });
+      var myCount = all.filter(function (p) { return p.role === 'student' && p.tutor_id === me.id; }).length;
       var tutors = staffList();
-      $('staff-students').innerHTML = list.length ? list.map(function (p) {
+      var head = '<div class="lessons-head"><p class="portal-muted portal-small">' + (mineOnly ? 'Your students. Tap a name to open it.' : 'Everyone: all students and tutors.') + '</p>' +
+        '<div class="seg" role="tablist" aria-label="Whose students">' + [['mine', 'My students (' + myCount + ')'], ['all', 'Everyone']].map(function (t) {
+          return '<button type="button" role="tab" data-stu-whose="' + t[0] + '" aria-selected="' + (StudentsView.whose === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>';
+      $('staff-students').innerHTML = head + (list.length ? list.map(function (p) {
         var id = esc(p.id);
         var subjects = SUBJECTS.map(function (s) {
           return '<label class="chip"><input type="checkbox" value="' + s.id + '"' + ((p.subjects || []).indexOf(s.id) !== -1 ? ' checked' : '') + '><span>' + esc(s.name) + '</span></label>';
@@ -1122,8 +1133,15 @@
         var todo = assigned.filter(function (h) { return !submissionFor(h.id, p.id); }).length;
         var waiting = D.submissions.filter(function (s) { return s.student_id === p.id && !s.marked_at; }).length;
         var note = by(D.notes, 'student_id', p.id)[0];
-        return '<form class="window student-form" data-id="' + id + '" novalidate><div class="form">' +
-          '<div class="student-form-head"><h3>' + esc(p.full_name || p.email) + '</h3>' +
+        var tutorName = p.tutor_id ? firstName(nameOf(p.tutor_id)) : '';
+        var sumLine = isStudent
+          ? (!p.tutor_id ? '<strong class="intro-when">Needs a tutor</strong> ' : (p.tutor_id === me.id ? '' : 'With ' + esc(tutorName) + ' &middot; ')) +
+            (p.tutor_id ? plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark' : '')
+          : esc(p.role.charAt(0).toUpperCase() + p.role.slice(1));
+        return '<details class="student-card" data-keep="stu-' + id + '"><summary><span class="student-sum-name">' + esc(p.full_name || p.email) + '</span>' +
+          '<span class="portal-muted portal-small">' + sumLine + '</span></summary>' +
+          '<form class="window student-form" data-id="' + id + '" novalidate><div class="form">' +
+          '<div class="student-form-head">' +
             (isStudent ? '<p class="portal-muted portal-small">' + plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark &middot; ' +
               '<button type="button" class="text-button student-message" data-student="' + id + '">Message</button></p>' : '<p class="portal-muted portal-small">' + esc(p.role) + '</p>') + '</div>' +
           '<div class="field-row"><div class="field"><label for="name-' + id + '">Name</label>' +
@@ -1143,8 +1161,8 @@
                 (note ? '<p class="portal-muted portal-small">Last changed ' + esc(formatWhen(note.updated_at)) + (note.updated_by ? ' by ' + esc(nameOf(note.updated_by)) : '') + '</p>' : '') + '</div>'
             : '') +
           role +
-          '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></div></form>';
-      }).join('') : '<p class="empty">No students yet. Follow the steps above to add your first one.</p>';
+          '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></div></form></details>';
+      }).join('') : '<p class="empty">' + (mineOnly ? 'No students of your own yet. Choose "Everyone" to see all students.' : 'No students yet. Follow the steps above to add your first one.') + '</p>');
     },
 
     resources: function () {
@@ -1896,6 +1914,13 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('.student-message');
     if (b) { Threads.open = b.dataset.student; openTab('messages'); }
+  });
+
+  $('staff-students').addEventListener('click', function (e) {
+    var w = e.target.closest('[data-stu-whose]');
+    if (!w) return;
+    StudentsView.whose = w.dataset.stuWhose;
+    renderTab('students', true);
   });
 
   $('staff-students').addEventListener('submit', function (e) {
