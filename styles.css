@@ -1252,11 +1252,16 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .next-lesson-label { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand); }
 .next-lesson-when { font-size: 1.15rem; font-weight: 600; }
 .next-lesson.is-live { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
-@media (max-width: 560px) { .next-lesson .btn-join { width: 100%; } .next-lesson-acts { width: 100%; } }
+@media (max-width: 560px) {
+  .next-lesson > .next-lesson-acts { width: 100%; flex-direction: column; align-items: stretch; gap: 0.75rem; }
+  .next-lesson-acts .btn { width: 100%; }
+}
 .next-lesson-wrap { margin-bottom: 1.25rem; }
 .next-lesson-wrap .next-lesson { margin-bottom: 0; }
-.next-lesson-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; }
-.next-cancelled { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.3rem; font-size: 0.9rem; color: var(--ink-2); }
+.next-lesson > .next-lesson-acts { display: flex; align-items: center; gap: 0.75rem; }
+.btn-cant { border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); cursor: pointer; white-space: nowrap; }
+.btn-cant:hover { border-color: var(--brand); }
+.next-cancelled { list-style: none; margin: 0.75rem 0.25rem 0; padding: 0; display: grid; gap: 0.3rem; font-size: 0.9rem; color: var(--ink-2); }
 
 /* Cancelling a lesson: notice given and the reason */
 .cancel-box { margin: 0.6rem 0 1rem; padding: 1rem 1.2rem; }

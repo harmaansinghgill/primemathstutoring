@@ -859,7 +859,7 @@
         '<p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOf(l.tutor_id)) + ' &middot; same link every week</p></div>' +
         '<div class="next-lesson-acts">' + (l.meet_link ? '<a class="btn btn-join" href="' + esc(l.meet_link) + '" target="_blank" rel="noopener">Join on Google Meet</a>'
           : '<p class="portal-muted portal-small">Your Google Meet link will appear here.</p>') +
-        '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(l.id) + '">Can\'t make it?</button></div></div>' + cancelled + '</div>';
+        '<button type="button" class="btn btn-ghost btn-cant" data-cancel-open data-lesson="' + esc(l.id) + '">Can\'t make it?</button></div></div>' + cancelled + '</div>';
     },
 
     card: function (h) {
