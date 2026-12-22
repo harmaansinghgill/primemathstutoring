@@ -135,7 +135,7 @@ set the subject to `Reset your Prime Maths Tutoring password`, and paste in the 
 Also check **Authentication**, then **URL Configuration**: Site URL `https://www.primemathstutoring.co.uk`, and
 `https://www.primemathstutoring.co.uk/portal` listed under Redirect URLs, so the link opens the student area.
 
-A tutor can also give a student a new password from the Students tab or the intro call card (**New password**).
+For a student whose account was made from their intro call, a tutor can also press **New password** on that call card.
 Without custom SMTP, or in an emergency, reset it by running this in the SQL Editor:
 
 ```sql
