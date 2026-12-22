@@ -64,6 +64,7 @@
   // Forms: both send to your email through Web3Forms. Paste your access key here (see README).
   var WEB3FORMS_KEY = '980257b5-da28-4e19-800e-0b23003da30c';
   var CONTACT_EMAIL = 'hello@primemathstutoring.co.uk';
+  window.PMTForms = { key: WEB3FORMS_KEY, email: CONTACT_EMAIL };
 
   document.querySelectorAll('form.form').forEach(function (form) {
     var status = form.querySelector('.form-status');
@@ -111,6 +112,17 @@
         return;
       }
       if (form.elements.botcheck.checked) return;
+      // The booking page moves on to picking a time (booking.js) instead of sending straight away.
+      if (form.hasAttribute('data-booking') && window.PMTBooking) {
+        var details = {};
+        new FormData(form).forEach(function (value, key) {
+          if (key === 'botcheck') return;
+          details[key] = details[key] ? details[key] + ', ' + value : String(value).trim();
+        });
+        say('');
+        window.PMTBooking.next(details);
+        return;
+      }
       if (WEB3FORMS_KEY.indexOf('PASTE') === 0) {
         say('This form isn\'t connected to an inbox yet. Please email ' + CONTACT_EMAIL + ' instead.', 'error');
         return;

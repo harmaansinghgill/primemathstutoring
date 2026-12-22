@@ -178,7 +178,11 @@
     if (staff) q.push(
       client.from('profiles').select('*').order('full_name', { ascending: true }),
       client.from('homework_students').select('*'),
-      client.from('tutor_notes').select('*')
+      client.from('tutor_notes').select('*'),
+      client.from('intro_bookings').select('*').gte('starts_at', new Date(Date.now() - 30 * 86400000).toISOString()).order('starts_at', { ascending: true }),
+      client.from('availability_rules').select('*').eq('tutor_id', me.id).order('start_time', { ascending: true }),
+      client.from('availability_changes').select('*').eq('tutor_id', me.id).gte('starts_at', new Date(Date.now() - 86400000).toISOString()),
+      client.from('tutor_settings').select('*').eq('tutor_id', me.id)
     );
     else q.push(client.rpc('staff_names'));
     return Promise.all(q).then(function (r) {
@@ -192,6 +196,10 @@
         D.profiles = check(r[8]);
         D.assigned = check(r[9]);
         D.notes = check(r[10]);
+        D.intros = check(r[11]);
+        D.rules = check(r[12]);
+        D.changes = check(r[13]);
+        D.tutorSettings = check(r[14])[0] || { tutor_id: me.id, takes_intros: true, intro_meet_link: '' };
       } else {
         D.staffNames = check(r[8]) || [];
       }
@@ -288,6 +296,7 @@
     }
     if (t.tab === 'marking' && staff) { openTab('marking'); return; }
     if (t.tab === 'settings') { openTab('settings'); return; }
+    if (t.tab === 'intros' && staff) { openTab('intros'); return; }
     if (t.hw) {
       if (!staff) {
         var s = submissionFor(t.hw, me.id);
@@ -333,7 +342,10 @@
     bell.hidden = !unreadNotes; bell.textContent = unreadNotes > 99 ? '99+' : unreadNotes;
     $('bell').setAttribute('aria-label', unreadNotes ? 'Notifications, ' + unreadNotes + ' unread' : 'Notifications');
     setBadge('messages', unreadMessages());
-    if (staff) setBadge('marking', toMark().length);
+    if (staff) {
+      setBadge('marking', toMark().length);
+      setBadge('intros', Intros.upcoming().filter(function (b) { return b.tutor_id === me.id; }).length);
+    }
     else setBadge('homework', StudentViews.counts().todo);
   }
   function renderSummary() {
@@ -398,6 +410,7 @@
     closeNotifications();
     if (n.kind === 'message') goTo({ tab: 'messages', student: n.student_id });
     else if (n.kind === 'handed_in') goTo({ tab: 'marking' });
+    else if (n.kind === 'intro_booked') goTo({ tab: 'intros' });
     else goTo({ tab: 'homework', hw: n.homework_id });
   });
 
@@ -422,7 +435,8 @@
         renderSummary();
         if (!$('notif-panel').hidden) renderNotifications();
         var root = panelOf(tab);
-        if (tab !== 'messages' && tab !== 'settings' && safeToRedraw(root)) renderTab(tab, true);
+        if (tab !== 'messages' && tab !== 'settings' && tab !== 'intros' && safeToRedraw(root)) renderTab(tab, true);
+        else if (tab === 'intros' && safeToRedraw(root)) Intros.renderBookings();
         else Threads.refreshAll();
         if (staff) StaffViews.refreshInbox();
         if (staff && Threads.open && tab === 'messages' && unreadIn(Threads.open)) Threads.markRead(Threads.open);
@@ -1126,6 +1140,8 @@
       }).join('') : '<p class="empty">Nothing shared yet.</p>';
     },
 
+    intros: function (root) { Intros.render(root); },
+
     settings: function (root) {
       root.innerHTML = settingsHtml([
         ['email_handed_in', 'A student hands in work', 'So you know there\'s something to mark'],
@@ -1134,6 +1150,283 @@
       ]);
     },
   };
+
+  // --- Intro calls (tutors) ---------------------------------------------------------------------------
+  // Booked intro calls, plus each tutor's own hours: a weekly pattern, and a week grid to close or add single slots.
+  // Everything is in UK time, which is what families see on the booking page.
+  var Intros = (function () {
+    var TZ = 'Europe/London';
+    var WEEKDAYS = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
+    var FIRST = 7 * 60, LAST = 22 * 60;  // the grid shows 7am to 10pm
+    var week = 0, day = null, root = null, saving = false;
+
+    function ukParts(d) {
+      var o = {};
+      new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+      return { key: o.year + '-' + o.month + '-' + o.day, mins: (+o.hour) * 60 + (+o.minute) };
+    }
+    // The moment that is `mins` past midnight on a UK date
+    function ukInstant(key, mins) {
+      var a = key.split('-');
+      var guess = Date.UTC(+a[0], a[1] - 1, +a[2], Math.floor(mins / 60), mins % 60);
+      for (var i = 0; i < 2; i++) {
+        var p = ukParts(new Date(guess)), b = p.key.split('-');
+        var seen = Date.UTC(+b[0], b[1] - 1, +b[2], Math.floor(p.mins / 60), p.mins % 60);
+        guess += Date.UTC(+a[0], a[1] - 1, +a[2], Math.floor(mins / 60), mins % 60) - seen;
+      }
+      return new Date(guess);
+    }
+    function keyDate(key) { var a = key.split('-'); return new Date(Date.UTC(+a[0], a[1] - 1, +a[2], 12)); }
+    function addDays(key, n) { var d = keyDate(key); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+    function dow(key) { return keyDate(key).getUTCDay(); }
+    function dayLabel(key, long) {
+      return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: long ? 'long' : 'short', day: 'numeric', month: long ? 'long' : 'short' }).format(keyDate(key));
+    }
+    function clock(mins) {
+      var h = Math.floor(mins / 60), m = mins % 60;
+      return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 || h === 24 ? 'am' : 'pm');
+    }
+    function toMins(t) { var a = String(t).split(':'); return (+a[0]) * 60 + (+a[1]); }
+    function iso(d) { return new Date(d).toISOString(); }
+    function whenText(at) { var p = ukParts(new Date(at)); return dayLabel(p.key, true) + ', ' + clock(p.mins); }
+
+    function upcoming() {
+      if (!D || !D.intros) return [];
+      var now = Date.now();
+      return D.intros.filter(function (b) { return b.status === 'booked' && new Date(b.ends_at).getTime() > now; });
+    }
+
+    // State of one of my 30 minute slots
+    function slotState(at) {
+      var t = iso(at);
+      var booked = (D.intros || []).filter(function (b) { return b.tutor_id === me.id && b.status === 'booked' && iso(b.starts_at) === t; })[0];
+      if (booked) return { kind: 'booked', booking: booked };
+      var p = ukParts(at);
+      var inPattern = D.rules.some(function (r) {
+        return r.weekday === dow(p.key) && toMins(r.start_time) <= p.mins && p.mins + 30 <= toMins(r.end_time);
+      });
+      var change = D.changes.filter(function (c) { return iso(c.starts_at) === t; })[0];
+      var open = change ? change.open : inPattern;
+      return { kind: open ? 'open' : 'closed', inPattern: inPattern, change: change };
+    }
+
+    // --- Bookings -------------------------------------------------------------------------------------
+    function bookingCard(b) {
+      var past = new Date(b.ends_at).getTime() < Date.now();
+      var mine = b.tutor_id === me.id;
+      var facts = [
+        ['Year', b.year_group], ['Subject', b.subject], ['Exam board', b.exam_board], ['Grades', b.grades],
+        ['Parent', b.parent_name], ['Email', b.email], ['Phone', b.phone],
+      ].filter(function (f) { return f[1]; });
+      var statusText = { booked: past ? 'Needs an update' : 'Booked', done: 'Done', cancelled: 'Cancelled', no_show: 'No show' }[b.status];
+      return '<article class="hw-card intro-card' + (b.status !== 'booked' ? ' is-closed' : '') + '" data-id="' + esc(b.id) + '">' +
+        '<header><div><h3>' + esc(b.student_name) + '</h3><p class="intro-when">' + esc(whenText(b.starts_at)) + '</p>' +
+        '<p class="portal-muted portal-small">' + (mine ? 'With you' : 'With ' + esc(nameOf(b.tutor_id))) + '</p></div>' +
+        '<span class="chip-status' + (b.status === 'done' ? ' is-marked' : b.status === 'booked' && !past ? ' is-handed-in' : '') + '">' + esc(statusText) + '</span></header>' +
+        '<dl class="intro-facts">' + facts.map(function (f) {
+          var v = f[0] === 'Email' ? '<a href="mailto:' + esc(f[1]) + '">' + esc(f[1]) + '</a>' : f[0] === 'Phone' ? '<a href="tel:' + esc(f[1].replace(/[^\d+]/g, '')) + '">' + esc(f[1]) + '</a>' : esc(f[1]);
+          return '<div><dt>' + f[0] + '</dt><dd>' + v + '</dd></div>';
+        }).join('') + '</dl>' +
+        (b.notes ? '<p class="intro-notes"><strong>From the family:</strong> ' + multiline(b.notes) + '</p>' : '') +
+        (b.status === 'booked' && !past ? (b.meet_link
+          ? '<p><a class="btn btn-small" href="' + esc(b.meet_link) + '" target="_blank" rel="noopener">Open Google Meet</a></p>'
+          : '<p class="portal-muted portal-small">No Google Meet link yet. Add your own link under "My intro settings" below, or email one to the family.</p>') : '') +
+        '<form class="intro-notes-form" data-id="' + esc(b.id) + '"><label class="portal-small portal-muted" for="in-' + esc(b.id) + '">Your notes from the call (only tutors see these)</label>' +
+        '<textarea id="in-' + esc(b.id) + '" rows="2" data-keep="in-' + esc(b.id) + '">' + esc(b.tutor_notes || '') + '</textarea>' +
+        '<div class="intro-actions"><button class="btn btn-small btn-ghost" type="submit">Save notes</button>' +
+        (b.status === 'booked'
+          ? '<button type="button" class="btn btn-small" data-status="done">Mark as done</button>' +
+            '<button type="button" class="text-button" data-status="no_show">No show</button>' +
+            (!past ? '<button type="button" class="text-button res-delete" data-status="cancelled">Cancel call</button>' : '')
+          : '<button type="button" class="text-button" data-status="booked">Undo</button>') +
+        '</div><p class="form-status" role="status" aria-live="polite"></p></form></article>';
+    }
+
+    function bookingsHtml() {
+      var list = upcoming();
+      var needs = (D.intros || []).filter(function (b) { return b.status === 'booked' && new Date(b.ends_at).getTime() <= Date.now(); });
+      var older = (D.intros || []).filter(function (b) { return b.status !== 'booked'; }).reverse().slice(0, 20);
+      return '<h2 class="portal-section-title">Upcoming intro calls</h2><div class="stack">' +
+        (needs.length ? needs.map(bookingCard).join('') : '') +
+        (list.length ? list.map(bookingCard).join('') : '<p class="empty">No intro calls booked yet. When a family books on the website, it shows here and you get a notification.</p>') +
+        '</div>' +
+        (older.length ? '<details class="recent" data-keep="intros-older"><summary><h2 class="portal-section-title">Past calls</h2></summary><div class="stack">' + older.map(bookingCard).join('') + '</div></details>' : '');
+    }
+
+    // --- My week grid ---------------------------------------------------------------------------------
+    function gridHtml() {
+      var today = ukParts(new Date()).key;
+      var start = addDays(today, week * 7);
+      var keys = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return addDays(start, i); });
+      if (!day || keys.indexOf(day) < 0) day = keys[0];
+      var soon = Date.now() + 24 * 3600000;
+      var rows = [];
+      for (var m = FIRST; m < LAST; m += 30) rows.push(m);
+      var cell = function (key, mins) {
+        var at = ukInstant(key, mins), s = slotState(at);
+        var past = at.getTime() < Date.now();
+        var label = dayLabel(key, true) + ' ' + clock(mins) + ': ' + (s.kind === 'booked' ? 'booked by ' + s.booking.student_name : s.kind === 'open' ? 'open' : 'closed');
+        return '<button type="button" class="avail-cell is-' + s.kind + (past ? ' is-past' : '') + (s.kind === 'open' && at.getTime() < soon ? ' is-soon' : '') +
+          '" data-at="' + iso(at) + '"' + (past || s.kind === 'booked' ? ' disabled' : '') + ' aria-pressed="' + (s.kind === 'open') + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' +
+          '<span>' + (s.kind === 'booked' ? esc(firstName(s.booking.student_name)) : clock(mins)) + '</span></button>';
+      };
+      var head = '<div class="avail-corner"></div>' + keys.map(function (k) {
+        return '<div class="avail-head' + (k === day ? ' is-selected' : '') + '"><span>' + esc(dayLabel(k).split(' ')[0]) + '</span> ' + esc(dayLabel(k).split(' ').slice(1).join(' ')) + '</div>';
+      }).join('');
+      var body = rows.map(function (mins) {
+        return '<div class="avail-time">' + (mins % 60 === 0 ? clock(mins) : '') + '</div>' + keys.map(function (k) {
+          return '<div class="avail-slot' + (k === day ? ' is-selected' : '') + '">' + cell(k, mins) + '</div>';
+        }).join('');
+      }).join('');
+      var chips = keys.map(function (k) {
+        return '<button type="button" class="slot-day avail-day' + (k === day ? ' is-selected' : '') + '" data-day="' + k + '" aria-pressed="' + (k === day) + '">' +
+          '<span class="slot-dow">' + esc(dayLabel(k).split(' ')[0]) + '</span><span class="slot-num">' + esc(String(+k.slice(8))) + '</span></button>';
+      }).join('');
+      return '<div class="avail-nav"><button type="button" class="slot-arrow" data-week="-1"' + (week === 0 ? ' disabled' : '') + ' aria-label="Earlier week">&#8249;</button>' +
+        '<p class="slot-range">' + esc(dayLabel(keys[0])) + ' to ' + esc(dayLabel(keys[6])) + '</p>' +
+        '<button type="button" class="slot-arrow" data-week="1"' + (week >= 5 ? ' disabled' : '') + ' aria-label="Later week">&#8250;</button></div>' +
+        '<div class="avail-days">' + chips + '</div>' +
+        '<div class="avail-grid" role="grid" aria-label="My intro call times">' + head + body + '</div>' +
+        '<p class="avail-key portal-small"><span class="key is-open"></span> Open for intros <span class="key is-closed"></span> Closed <span class="key is-booked"></span> Booked</p>';
+    }
+
+    // --- Weekly pattern and settings ------------------------------------------------------------------
+    function timeOptions(selected, from, to) {
+      var out = '';
+      for (var m = from; m <= to; m += 30) out += '<option value="' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + '"' + (m === selected ? ' selected' : '') + '>' + clock(m) + '</option>';
+      return out;
+    }
+    function patternHtml() {
+      return '<div class="pattern">' + WEEKDAYS.map(function (w) {
+        var ranges = D.rules.filter(function (r) { return r.weekday === w[0]; });
+        return '<div class="pattern-row"><p class="pattern-day">' + w[1] + '</p><div class="pattern-ranges">' +
+          (ranges.length ? ranges.map(function (r) {
+            return '<span class="pattern-range">' + clock(toMins(r.start_time)) + ' to ' + clock(toMins(r.end_time)) +
+              ' <button type="button" class="pattern-remove" data-rule="' + esc(r.id) + '" aria-label="Remove ' + w[1] + ' ' + clock(toMins(r.start_time)) + ' to ' + clock(toMins(r.end_time)) + '">&times;</button></span>';
+          }).join('') : '<span class="portal-muted portal-small">Not taking intros</span>') + '</div></div>';
+      }).join('') + '</div>' +
+        '<form class="pattern-add"><label class="portal-small portal-muted" for="pa-day">Add hours</label><div class="pattern-add-row">' +
+        '<select id="pa-day" aria-label="Day">' + WEEKDAYS.map(function (w) { return '<option value="' + w[0] + '">' + w[1] + '</option>'; }).join('') +
+        '<option value="weekdays">Every weekday</option><option value="weekend">Saturday and Sunday</option></select>' +
+        '<select id="pa-from" aria-label="From">' + timeOptions(17 * 60, 6 * 60, 23 * 60) + '</select><span class="portal-muted">to</span>' +
+        '<select id="pa-to" aria-label="To">' + timeOptions(21 * 60, 6 * 60 + 30, 23 * 60 + 30) + '</select>' +
+        '<button class="btn btn-small" type="submit">Add</button></div><p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
+    function settingsFormHtml() {
+      var s = D.tutorSettings;
+      return '<form class="intro-settings settings-form"><label class="intro-toggle"><input type="checkbox" id="is-takes"' + (s.takes_intros ? ' checked' : '') + '> ' +
+        '<span><strong>Take intro calls</strong><span class="portal-muted portal-small">Untick to stop new bookings coming to you, for example on holiday.</span></span></label>' +
+        '<div class="field"><label for="is-link">Your Google Meet link for intro calls <span class="optional">Optional</span></label>' +
+        '<input id="is-link" type="url" placeholder="https://meet.google.com/abc-defg-hij" value="' + esc(s.intro_meet_link || '') + '" data-keep="is-link">' +
+        '<p class="portal-muted portal-small">Families see this straight after booking. Make one in Google Meet ("Create a meeting for later") and reuse it.</p></div>' +
+        '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
+
+    function render(r) {
+      root = r;
+      root.innerHTML = '<div class="intros-layout">' +
+        '<section class="intros-bookings" data-bookings>' + bookingsHtml() + '</section>' +
+        '<section class="intros-hours"><h2 class="portal-section-title">My intro hours</h2>' +
+        '<p class="portal-muted portal-small">Families can book any open slot from 24 hours ahead. Tap a slot to close it or open it just for that day. ' +
+        'Your usual hours are underneath.</p><div data-grid>' + gridHtml() + '</div>' +
+        '<details class="recent" data-keep="intros-pattern" open><summary><h2 class="portal-section-title">Usual weekly hours</h2></summary>' + patternHtml() + '</details>' +
+        '<details class="recent" data-keep="intros-settings"><summary><h2 class="portal-section-title">My intro settings</h2></summary>' + settingsFormHtml() + '</details>' +
+        '</section></div>';
+    }
+    function renderBookings() {
+      var box = root && root.querySelector('[data-bookings]');
+      if (box) keepState(box, function () { box.innerHTML = bookingsHtml(); });
+      var grid = root && root.querySelector('[data-grid]');
+      if (grid) grid.innerHTML = gridHtml();
+    }
+    function redrawGrid() { var g = root && root.querySelector('[data-grid]'); if (g) g.innerHTML = gridHtml(); }
+    function reloadHours() {
+      return Promise.all([
+        client.from('availability_rules').select('*').eq('tutor_id', me.id).order('start_time', { ascending: true }),
+        client.from('availability_changes').select('*').eq('tutor_id', me.id).gte('starts_at', new Date(Date.now() - 86400000).toISOString()),
+      ]).then(function (r) { D.rules = check(r[0]); D.changes = check(r[1]); });
+    }
+
+    // --- Events ---------------------------------------------------------------------------------------
+    document.addEventListener('click', function (e) {
+      if (!root || !root.contains(e.target)) return;
+      var wk = e.target.closest('[data-week]');
+      if (wk && !wk.disabled) { week = Math.max(0, Math.min(5, week + (+wk.dataset.week))); day = null; redrawGrid(); return; }
+      var dy = e.target.closest('[data-day]');
+      if (dy) { day = dy.dataset.day; redrawGrid(); return; }
+
+      var c = e.target.closest('.avail-cell');
+      if (c && !c.disabled && !saving) {
+        var at = new Date(c.dataset.at), s = slotState(at);
+        // Back to the usual pattern if that gives the state we want, otherwise save a one-off change.
+        var wantOpen = s.kind !== 'open';
+        var job = s.change && wantOpen === s.inPattern
+          ? client.from('availability_changes').delete().eq('tutor_id', me.id).eq('starts_at', at.toISOString())
+          : client.from('availability_changes').upsert({ tutor_id: me.id, starts_at: at.toISOString(), open: wantOpen });
+        saving = true;
+        c.classList.add('is-saving');
+        job.then(check).then(reloadHours).then(function () { saving = false; redrawGrid(); })
+          .catch(function (err) { saving = false; c.classList.remove('is-saving'); alert(friendly(err)); });
+        return;
+      }
+
+      var rm = e.target.closest('.pattern-remove');
+      if (rm) {
+        client.from('availability_rules').delete().eq('id', rm.dataset.rule).then(check).then(reloadHours)
+          .then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+        return;
+      }
+
+      var st = e.target.closest('.intro-card [data-status]');
+      if (st) {
+        var form = st.closest('form'), id = form.dataset.id, to = st.dataset.status;
+        if (to === 'cancelled' && !confirm('Cancel this intro call? The time opens up again. Remember to let the family know.')) return;
+        say(form, 'Saving…');
+        client.from('intro_bookings').update({ status: to, updated_at: new Date().toISOString() }).eq('id', id).select().single()
+          .then(check).then(refresh).catch(function (err) { say(form, friendly(err), 'error'); });
+      }
+    });
+
+    document.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!root || !root.contains(form)) return;
+      if (form.classList.contains('intro-notes-form')) {
+        e.preventDefault();
+        say(form, 'Saving…');
+        client.from('intro_bookings').update({ tutor_notes: form.querySelector('textarea').value.trim(), updated_at: new Date().toISOString() })
+          .eq('id', form.dataset.id).select().single().then(check).then(function (row) {
+            D.intros = D.intros.map(function (b) { return b.id === row.id ? row : b; });
+            say(form, 'Saved.', 'success');
+          }).catch(function (err) { say(form, friendly(err), 'error'); });
+      }
+      if (form.classList.contains('pattern-add')) {
+        e.preventDefault();
+        var which = form.querySelector('#pa-day').value, from = form.querySelector('#pa-from').value, to = form.querySelector('#pa-to').value;
+        if (toMins(to) <= toMins(from)) return say(form, 'The end time needs to be after the start time.', 'error');
+        var days = which === 'weekdays' ? [1, 2, 3, 4, 5] : which === 'weekend' ? [6, 0] : [+which];
+        // Overlapping hours would be counted twice, so stop them here.
+        var clash = D.rules.some(function (r) {
+          return days.indexOf(r.weekday) !== -1 && toMins(r.start_time) < toMins(to) && toMins(from) < toMins(r.end_time);
+        });
+        if (clash) return say(form, 'That overlaps hours you already have. Remove those first, or pick other times.', 'error');
+        say(form, 'Saving…');
+        client.from('availability_rules').insert(days.map(function (d) { return { tutor_id: me.id, weekday: d, start_time: from, end_time: to }; }))
+          .then(check).then(reloadHours).then(function () { render(root); }).catch(function (err) { say(form, friendly(err), 'error'); });
+      }
+      if (form.classList.contains('intro-settings')) {
+        e.preventDefault();
+        var link = form.querySelector('#is-link').value.trim();
+        if (link && !/^https:\/\/meet\.google\.com\/[a-z0-9\-]+(\?\S*)?$/i.test(link)) return say(form, 'That doesn\'t look like a Google Meet link. It should start https://meet.google.com/', 'error');
+        say(form, 'Saving…');
+        client.from('tutor_settings').upsert({ tutor_id: me.id, takes_intros: form.querySelector('#is-takes').checked, intro_meet_link: link, updated_at: new Date().toISOString() })
+          .select().single().then(check).then(function (row) { D.tutorSettings = row; say(form, 'Saved.', 'success'); })
+          .catch(function (err) { say(form, friendly(err), 'error'); });
+      }
+    });
+
+    return { render: render, renderBookings: renderBookings, upcoming: upcoming };
+  })();
 
   $('hw-subject').addEventListener('change', function () { $('hw-students').innerHTML = ''; StaffViews.homeworkForm(); });
   $('hw-self').addEventListener('input', function () { $('hw-self-more').hidden = !$('hw-self').value.trim(); });

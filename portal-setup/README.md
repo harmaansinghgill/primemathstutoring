@@ -19,6 +19,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 - **Homework**: set it (with a worksheet, self-marking and answers), see who has handed in, mark it, change a due date, and comment on each student's work.
 - **To mark**: everything handed in and waiting, oldest first, with the mark form right there.
 - **Messages**: every student's conversation, with unread counts.
+- **Intro calls**: every free intro call booked on the website, with the family's details, a place for notes from the call, and buttons to mark it done, a no show or cancelled. Underneath, **My intro hours**: a week grid to close a slot or open an extra one, your usual weekly hours, your own Google Meet link for intro calls, and a switch to stop taking intros (for holidays).
 - **Students**: name, subjects, their tutor, a parent or guardian to email updates to, and private tutor notes that students never see.
 - **Resources** and **Settings**.
 
@@ -30,6 +31,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 | 7 days, 3 days and 1 day before it's due, if not handed in | The student (parents get the 3 day and 1 day ones) |
 | The day after it was due, if it's still missing | The student, their parent and their tutor |
 | It's handed in | Their tutor |
+| A family books an intro call on the website | The tutor it was given to |
 | It's marked | The student and their parent, with the mark |
 | A message or comment is sent | The other side (never parents) |
 
@@ -45,6 +47,9 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `messages-and-notifications.sql` | Part 2: tutors and parents, messages, notifications, email settings, tutor notes and due date reminders |
 | `functions/send-emails/index.ts` | The email sender (a Supabase Edge Function) |
 | `email-schedule.sql` | Part 3: runs the email sender every couple of minutes, and the reminders every day |
+| `intro-bookings.sql` | Part 4: booking free intro calls. Tutors' hours, bookings, and the two things the booking page is allowed to do: list free times, and book one |
+
+**How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with weekday evenings (5pm to 9pm) and weekends (9am to 6pm), and change them in the Intro calls tab.
 
 The security rules mean each student only ever sees their own homework, work, messages and notifications. Students can't mark their own work, change a mark, or read anyone else's conversation, and only tutors can read tutor notes.
 
@@ -53,7 +58,7 @@ The security rules mean each student only ever sees their own homework, work, me
 You only need this if you ever start a new Supabase project. Everything is already done on the current one.
 
 1. **Create the project.** At supabase.com, click **New project**: name `prime-maths-tutoring`, region **London**, plan **Free**.
-2. **Add the database.** In **SQL Editor**, run `schema.sql`, then `messages-and-notifications.sql`.
+2. **Add the database.** In **SQL Editor**, run `schema.sql`, then `messages-and-notifications.sql`, then `intro-bookings.sql`.
 3. **Turn off public sign-ups.** **Authentication**, then **Sign In / Providers**: turn off "Allow new users to sign up".
 4. **Point emails back to the website.** **Authentication**, then **URL Configuration**: set the Site URL to `https://www.primemathstutoring.co.uk/portal`, and add the same address under Redirect URLs.
 5. **Make your own account.** **Authentication**, then **Users**, then **Add user**: your email, a password, and tick **Auto Confirm User**. Then run this in the SQL Editor:
