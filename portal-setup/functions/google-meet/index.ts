@@ -109,6 +109,7 @@ async function createWithMeet(g: { token: string; calendar: string }, body: Reco
   return { id: ev.id as string, link };
 }
 
+// Guests on an invitation. (The tutor who connected Google is left out: it's their calendar already.)
 const people = (...emails: (string | null | undefined)[]) =>
   [...new Set(emails.map((e) => (e || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].map((email) => ({ email }));
 
@@ -158,7 +159,7 @@ const introRows = (where: any) => sql`
     where status = 'booked' and starts_at > now() and calendar_event_id is null
       and (calendar_claimed_at is null or calendar_claimed_at < now() - interval '5 minutes') ${where}
     order by starts_at limit 25 for update skip locked)
-  returning i.*, t.email as tutor_email, t.full_name as tutor_name`;
+  returning i.*, case when t.id = (select connected_by from public.google_connection where id = 1) then null else t.email end as tutor_email, t.full_name as tutor_name`;
 
 // ---- Weekly lessons --------------------------------------------------------------------------------
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -219,7 +220,7 @@ async function syncAll() {
     try { await introEvent(g, b); done.intros++; }
     catch (e) { done.errors.push('intro ' + b.id + ': ' + (e as Error).message); await sql`update public.intro_bookings set meet_error = ${(e as Error).message} where id = ${b.id}`; }
   }
-  const moved = await sql`select i.*, t.email as tutor_email, t.full_name as tutor_name
+  const moved = await sql`select i.*, case when t.id = (select connected_by from public.google_connection where id = 1) then null else t.email end as tutor_email, t.full_name as tutor_name
     from public.intro_bookings i join public.profiles t on t.id = i.tutor_id
     where i.status = 'booked' and i.starts_at > now() and i.calendar_event_id is not null
       and i.calendar_tutor_id is distinct from i.tutor_id
@@ -251,7 +252,7 @@ async function syncAll() {
         and (sync_claimed_at is null or sync_claimed_at < now() - interval '5 minutes')
       order by created_at limit 25 for update skip locked)
     returning l.*, l.starts_on::text as starts_on, l.ended_on::text as ended_on, l.start_time::text as start_time,
-      s.email as student_email, s.full_name as student_name, s.parent_email, t.email as tutor_email, t.full_name as tutor_name`;
+      s.email as student_email, s.full_name as student_name, s.parent_email, case when t.id = (select connected_by from public.google_connection where id = 1) then null else t.email end as tutor_email, t.full_name as tutor_name`;
   for (const l of lessons) {
     try { await syncLesson(g, l); done.lessons++; }
     catch (e) { done.errors.push('lesson ' + l.id + ': ' + (e as Error).message); await sql`update public.lessons set sync_error = ${(e as Error).message} where id = ${l.id}`; }
