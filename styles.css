@@ -1253,3 +1253,30 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .next-lesson-when { font-size: 1.15rem; font-weight: 600; }
 .next-lesson.is-live { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
 @media (max-width: 560px) { .next-lesson .btn-join { width: 100%; } }
+
+/* Student area: paying for lessons */
+.pay-test { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border: 1px dashed var(--brand); border-radius: 10px; color: var(--brand); font-size: 0.9rem; }
+.pay-box { display: grid; gap: 0.75rem; }
+.pay-box p { margin: 0; }
+.pay-ok { font-size: 1.1rem; }
+.pay-ok span { color: #25D366; }
+.pay-list { list-style: none; margin: 0 0 1.5rem; padding: 0; display: grid; gap: 0.5rem; }
+.pay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.4rem 1rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.pay-row.is-ask { border-color: var(--brand); }
+.pay-row p { margin: 0; }
+.pay-when { font-weight: 600; }
+.pay-amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pay-acts { grid-column: 1 / -1; }
+.pay-acts:empty { display: none; }
+.pay-share { display: grid; gap: 0.5rem; margin-top: 0.5rem; }
+.pay-share p { margin: 0; }
+.pay-url { width: 100%; padding: 0.55rem 0.7rem; border-radius: 10px; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink); font: inherit; font-size: 0.85rem; }
+.register { margin-bottom: 1.5rem; }
+@media (max-width: 560px) {
+  .pay-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pay-row .chip-status { grid-column: 1 / -1; justify-self: start; }
+}
+.chip-status.is-due { color: var(--ink); border-color: var(--ink-2); }
+.register-wrap { margin-bottom: 2rem; }
+.register-wrap:empty, .register-wrap > [data-pay-banner]:only-child:empty { display: none; }
+.register-wrap .recent { margin-top: 0; }

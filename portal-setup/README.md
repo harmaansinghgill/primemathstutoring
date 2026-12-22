@@ -53,6 +53,8 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `functions/google-meet/` | The Edge Function that talks to Google Calendar |
 | `intro-handover.sql` | Part 7: tutors share out intro calls (take a call, or ask the others to cover one) |
 | `intro-reminders.sql` | Part 6: fewer no-shows. Notes which WhatsApp reminders have been sent, and when the family's intro emails are due |
+| `payments.sql` | Part 8: paying for lessons. Prices, each family's Stripe details (only the last four digits), the lesson register and the charging schedule |
+| `functions/payments/` | The Edge Function that talks to Stripe |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
 
@@ -165,11 +167,43 @@ minutes, and **Check for changes now** does it straight away.
 If Google ever stops working (a password change can do it), the Lessons tab says "Google Meet needs reconnecting":
 press **Reconnect Google**.
 
+## Step 10: payments with Stripe
+
+Families pay on Stripe's own page, so card and bank details never touch our website. We only keep what Stripe
+sends back, like "Direct Debit, account ending 2345".
+
+**How it works**
+
+1. A student opens the **Payments** tab and presses **Set up payments** (or **Send the link to a parent**). A tutor
+   can also get the link from the student's card in the **Students** tab and WhatsApp it to the parent.
+2. On Stripe's page the family chooses **Direct Debit** (UK bank account), a card, Apple Pay or Google Pay.
+3. After each weekly lesson the tutor is asked "Did Sam's lesson happen?" (a notification and a list at the top of the
+   **Lessons** tab). Press **Yes, it happened** or **No, didn't happen**.
+4. From 10am the next morning, every lesson marked as happened is charged: price per hour times the lesson length.
+   Lessons marked as didn't happen are never charged.
+5. A Direct Debit takes about three working days to clear; the register shows "Direct Debit going through" until then.
+   If a payment fails, the tutor and admins are told. An admin can **Try again**, or press **Don't charge**.
+6. To refund a paid lesson, an admin presses **Refund** in the register.
+
+**Prices** are set per student in the **Students** tab ("Price per hour"). A student with no price is never charged.
+
+**Switching it on**
+
+1. Stripe dashboard, **Developers**, then **API keys**: copy the **Secret key**.
+2. Supabase dashboard, **Edge Functions**, then **Secrets**: add `STRIPE_SECRET_KEY` with that value. Never paste it
+   anywhere else.
+3. Stripe dashboard, **Settings**, then **Payment methods**: turn on **Bacs Direct Debit** (and Apple Pay and Google Pay).
+4. While the key starts `sk_test_`, the portal shows "Test mode" and no real money moves. Test with sort code `10-88-00`
+   and account number `00012345`, or the card `4242 4242 4242 4242` with any future date and any CVC.
+5. When ready for real payments, finish activating the Stripe account, then swap the secret for the `sk_live_` key.
+   Families who set up in test mode need to set up again.
+
 ## Adding a student after their intro call
 
 1. **Authentication**, then **Users**, then **Add user**, then **Create new user**: their email, a temporary password, and tick **Auto Confirm User**.
 2. In the tutor area, open **Students** and refresh. Add their name, subjects and tutor, and a parent's email if they'd like updates. Then save.
-3. Give them the temporary password. They can change it in **Settings** once they've logged in.
+3. Set their **Price per hour** on the same card.
+4. Give them the temporary password. They can change it in **Settings** once they've logged in.
 
 To add another tutor, create their account the same way, then change their role to **Tutor** in the Students tab. They then set their hours in the **Intro calls** tab and tick **Take intro calls** when they're ready for bookings.
 

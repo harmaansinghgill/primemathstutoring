@@ -188,6 +188,8 @@
     var extra = Promise.all([
       client.from('lessons').select('*').order('created_at', { ascending: true }),
       staff ? client.rpc('google_meet_status') : Promise.resolve({ data: null }),
+      client.from('billing_accounts').select('*'),
+      client.from('lesson_sessions').select('*').order('starts_at', { ascending: false }).limit(staff ? 400 : 120),
     ]);
     return Promise.all([Promise.all(q), extra]).then(function (all) {
       var r = all[0];
@@ -210,6 +212,8 @@
       }
       D.lessons = all[1][0].error ? [] : all[1][0].data;
       D.meet = all[1][1].data || { connected: false };
+      D.billing = all[1][2].error ? [] : all[1][2].data;
+      D.sessions = all[1][3].error ? [] : all[1][3].data;
     });
   }
 
@@ -353,6 +357,7 @@
     setBadge('messages', unreadMessages());
     if (staff) {
       setBadge('marking', toMark().length);
+      setBadge('lessons', Pay.toCheck());
       setBadge('intros', Intros.upcoming().filter(function (b) { return b.tutor_id === me.id || b.needs_cover; }).length);
     }
     else setBadge('homework', StudentViews.counts().todo);
@@ -420,6 +425,7 @@
     if (n.kind === 'message') goTo({ tab: 'messages', student: n.student_id });
     else if (n.kind === 'handed_in') goTo({ tab: 'marking' });
     else if (n.kind === 'intro_booked') goTo({ tab: 'intros' });
+    else if (n.kind === 'lesson_check' || n.kind === 'payment') goTo({ tab: staff ? 'lessons' : 'payments' });
     else goTo({ tab: 'homework', hw: n.homework_id });
   });
 
@@ -900,6 +906,8 @@
       Threads.markRead(me.id);
     },
 
+    payments: function (root) { root.innerHTML = Pay.studentHtml(); },
+
     resources: function (root) {
       var res = D.resources.slice();
       root.innerHTML = '<div class="stack">' + (res.length ? res.map(function (r) {
@@ -1134,9 +1142,11 @@
         var waiting = D.submissions.filter(function (s) { return s.student_id === p.id && !s.marked_at; }).length;
         var note = by(D.notes, 'student_id', p.id)[0];
         var tutorName = p.tutor_id ? firstName(nameOf(p.tutor_id)) : '';
+        var bill = isStudent ? Pay.billingOf(p.id) : null;
+        var payText = !isStudent ? '' : bill && bill.status === 'active' ? 'Paying by ' + (bill.method_type === 'bacs_debit' ? 'Direct Debit' : 'card') : 'Payments not set up';
         var sumLine = isStudent
           ? (!p.tutor_id ? '<strong class="intro-when">Needs a tutor</strong> ' : (p.tutor_id === me.id ? '' : 'With ' + esc(tutorName) + ' &middot; ')) +
-            (p.tutor_id ? plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark' : '')
+            (p.tutor_id ? plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark &middot; ' + esc(payText) : '')
           : esc(p.role.charAt(0).toUpperCase() + p.role.slice(1));
         return '<details class="student-card" data-keep="stu-' + id + '"><summary><span class="student-sum-name">' + esc(p.full_name || p.email) + '</span>' +
           '<span class="portal-muted portal-small">' + sumLine + '</span></summary>' +
@@ -1155,6 +1165,11 @@
                 '<input id="pname-' + id + '" class="parent-name" data-keep="pname-' + id + '" value="' + esc(p.parent_name || '') + '" placeholder="Name"></div>' +
               '<div class="field"><label for="pemail-' + id + '">Their email</label>' +
                 '<input id="pemail-' + id + '" type="email" class="parent-email" data-keep="pemail-' + id + '" value="' + esc(p.parent_email || '') + '" placeholder="parent@example.com"></div></div>' +
+              '<div class="field-row"><div class="field"><label for="rate-' + id + '">Price per hour (£)</label>' +
+                '<input id="rate-' + id + '" class="rate-input" type="number" inputmode="decimal" min="0" max="1000" step="0.5" data-keep="rate-' + id + '" value="' + (p.hourly_rate_pence ? (p.hourly_rate_pence / 100) : '') + '" placeholder="25">' +
+                '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 Further Maths, £32.50 intensive.</p></div>' +
+              '<div class="field"><label>Payments</label><p class="portal-static">' + (bill && bill.status === 'active' ? '&#10003; ' + esc(bill.method_label) : 'Not set up yet') + '</p>' +
+                '<button type="button" class="text-button" data-pay-link="' + id + '">' + (bill && bill.status === 'active' ? 'Get a link to change it' : 'Get a set-up link for the parent') + '</button><div class="pay-link-box"></div></div></div>' +
               '<label class="toggle"><input type="checkbox" class="parent-updates"' + (p.parent_updates ? ' checked' : '') + '><span><strong>Email them updates</strong><span class="portal-muted portal-small">New homework, reminders and marks. Never messages.</span></span></label>' +
               '<div class="field"><label for="notes-' + id + '">Tutor notes <span class="optional">Only tutors see these</span></label>' +
                 '<textarea id="notes-' + id + '" class="tutor-notes" data-keep="notes-' + id + '" rows="3" placeholder="e.g. Exam board, target grade, what they find hard">' + esc(note ? note.notes : '') + '</textarea>' +
@@ -1191,6 +1206,194 @@
       ]);
     },
   };
+
+  // --- Paying for lessons (Stripe) ------------------------------------------------------------------
+  // Families set up Direct Debit (or a card or Apple Pay) on Stripe's own page: no card or bank details
+  // ever touch this website. Tutors confirm each lesson happened; it's charged the morning after.
+  var Pay = (function () {
+    var mode = null;
+    var TZ = 'Europe/London';
+    function money(p) { return '£' + (p / 100).toFixed(2).replace(/\.00$/, ''); }
+    function when(at) {
+      return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(at)) + ', ' +
+        new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at)).replace(' ', '').toLowerCase();
+    }
+    function ukKey(d) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d); }
+    function lengthText(m) { return m % 60 ? (m >= 60 ? Math.floor(m / 60) + 'h ' : '') + (m % 60) + ' min' : (m / 60) + (m === 60 ? ' hour' : ' hours'); }
+    function billingOf(id) { return by(D.billing || [], 'student_id', id)[0] || null; }
+    function rateOf(id) { var p = id === me.id ? me : profileOf(id); return p && p.hourly_rate_pence ? p.hourly_rate_pence : 0; }
+    function amountOf(s) { return s.amount_pence != null ? s.amount_pence : Math.round(rateOf(s.student_id) * s.minutes / 60); }
+    function chargeDay(s) {
+      var d = new Date(new Date(s.starts_at).getTime() + 24 * 3600000);
+      return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+    }
+    // What a lesson's line says, for families (forStaff adds the detail tutors need)
+    function statusOf(s, forStaff) {
+      if (s.status === 'to_check') return forStaff ? ['To confirm', 'is-due'] : ['Waiting for your tutor to confirm', ''];
+      if (s.status === 'cancelled') return ['Didn\'t happen, not charged', ''];
+      if (s.charge_status === 'paid') return ['Paid', 'is-marked'];
+      if (s.charge_status === 'processing') return ['Direct Debit going through', 'is-handed-in'];
+      if (s.charge_status === 'refunded') return ['Refunded', ''];
+      if (s.charge_status === 'failed') return [forStaff ? 'Payment failed' + (s.charge_error ? ': ' + s.charge_error : '') : 'Payment didn\'t go through. We\'ll be in touch.', 'is-overdue'];
+      var b = billingOf(s.student_id);
+      if (!b || b.status !== 'active') return ['To pay once payments are set up', 'is-due'];
+      if (!rateOf(s.student_id)) return [forStaff ? 'No price set (Students tab)' : 'To pay', 'is-due'];
+      var today = ukKey(new Date()), day = ukKey(new Date(s.starts_at));
+      return [day < today ? 'Being charged today' : 'Charged on ' + chargeDay(s), 'is-handed-in'];
+    }
+    function testBanner() {
+      return mode === 'test' ? '<p class="pay-test">Test mode: no real money is taken. Use Stripe\'s test bank details.</p>' : '';
+    }
+    function loadMode() {
+      if (mode !== null) return;
+      mode = '';
+      client.functions.invoke('payments', { body: { action: 'info' } }).then(function (res) {
+        mode = (res.data && res.data.mode) || '';
+        if (mode === 'test') document.querySelectorAll('[data-pay-banner]').forEach(function (el) { el.innerHTML = testBanner(); });
+      }).catch(function () { /* the banner is only a nicety */ });
+    }
+    function call(body) {
+      return client.functions.invoke('payments', { body: body }).then(function (res) {
+        if (res.error) {
+          return (res.error.context && res.error.context.json ? res.error.context.json() : Promise.resolve({})).catch(function () { return {}; })
+            .then(function (j) { throw new Error(j.error || 'Something went wrong. Please try again.'); });
+        }
+        if (res.data && res.data.error) throw new Error(res.data.error);
+        return res.data;
+      });
+    }
+
+    // --- The student's Payments tab ---
+    function studentHtml() {
+      loadMode();
+      var b = billingOf(me.id), rate = rateOf(me.id);
+      var list = (D.sessions || []).filter(function (x) { return x.student_id === me.id; });
+      var box;
+      if (b && b.status === 'active') {
+        box = '<p class="pay-ok"><span aria-hidden="true">&#10003;</span> <strong>' + esc(b.method_label || 'Payments set up') + '</strong></p>' +
+          '<p class="portal-muted">Set up ' + esc(formatDate(b.set_up_at, true)) + '. Each lesson is paid automatically the morning after it happens, and Stripe emails a receipt every time.</p>' +
+          '<div class="intro-actions"><button type="button" class="text-button" data-pay-setup>Change how you pay</button></div>';
+      } else {
+        box = '<p>Lessons are paid automatically the morning after each one, by <strong>Direct Debit</strong>. You can use a card, Apple Pay or Google Pay instead if you prefer.</p>' +
+          '<p class="portal-muted portal-small">You enter your details on Stripe\'s secure page, not on our website, so we never see or store them. Stripe handles payments for millions of businesses.</p>' +
+          (b && b.status === 'pending' ? '<p class="portal-muted portal-small">If you\'ve just finished on Stripe\'s page, it will show here within a few minutes.</p>' : '') +
+          '<div class="intro-actions"><button type="button" class="btn" data-pay-setup>Set up payments</button>' +
+          '<button type="button" class="btn btn-ghost" data-pay-share>Send the link to a parent</button></div>';
+      }
+      return '<div data-pay-banner>' + testBanner() + '</div>' +
+        '<h2 class="portal-section-title">Paying for lessons</h2>' +
+        '<div class="window"><div class="form pay-box">' + box +
+        (rate ? '<p class="portal-muted portal-small">Your lessons are ' + money(rate) + ' an hour.</p>' : '') +
+        '<p class="form-status" role="status" aria-live="polite"></p></div></div>' +
+        '<h2 class="portal-section-title">Your lessons</h2>' +
+        (list.length ? '<ul class="pay-list">' + list.map(function (x) {
+          var st = statusOf(x, false), amt = amountOf(x);
+          return '<li class="pay-row"><div><p class="pay-when">' + esc(when(x.starts_at)) + '</p><p class="portal-muted portal-small">' +
+            esc((x.subject || 'Maths') + ', ' + lengthText(x.minutes)) + '</p></div>' +
+            '<span class="pay-amt">' + (amt && x.status !== 'cancelled' ? money(amt) : '') + '</span>' +
+            '<span class="chip-status ' + st[1] + '">' + esc(st[0]) + '</span></li>';
+        }).join('') + '</ul>' : '<p class="empty">Your lessons will appear here after each one, with what\'s been paid.</p>');
+    }
+
+    // --- The lesson register, in the tutors' Lessons tab ---
+    function registerHtml(who) {
+      loadMode();
+      var all = (D.sessions || []).filter(function (x) { return who === 'all' || x.tutor_id === me.id; });
+      var check = all.filter(function (x) { return x.status === 'to_check'; }).sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); });
+      var recent = all.filter(function (x) { return x.status !== 'to_check'; }).slice(0, 40);
+      var admin = me.role === 'admin';
+      var row = function (x, ask) {
+        var st = statusOf(x, true), amt = amountOf(x);
+        var acts = ask
+          ? '<button type="button" class="btn btn-small" data-mark="happened" data-id="' + esc(x.id) + '">Yes, it happened</button>' +
+            '<button type="button" class="text-button" data-mark="cancelled" data-id="' + esc(x.id) + '">No, didn\'t happen</button>'
+          : (!x.charge_status && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
+            (admin && x.charge_status === 'paid' ? '<button type="button" class="text-button res-delete" data-pay-refund="' + esc(x.id) + '">Refund</button>' : '') +
+            (admin && x.charge_status === 'failed' ? '<button type="button" class="text-button" data-pay-retry="' + esc(x.id) + '">Try again</button>' : '') +
+            (x.charge_status === 'failed' ? '<button type="button" class="text-button" data-mark="cancelled" data-id="' + esc(x.id) + '">Don\'t charge</button>' : '');
+        return '<li class="pay-row' + (ask ? ' is-ask' : '') + '"><div><p class="pay-when">' + esc(firstName(nameOf(x.student_id))) + ', ' + esc(when(x.starts_at)) + '</p>' +
+          '<p class="portal-muted portal-small">' + esc((x.subject || 'Maths') + ', ' + lengthText(x.minutes)) + (who === 'all' && x.tutor_id !== me.id ? ', with ' + esc(firstName(nameOf(x.tutor_id))) : '') + '</p></div>' +
+          '<span class="pay-amt">' + (amt && x.status !== 'cancelled' ? money(amt) : '') + '</span>' +
+          (ask ? '' : '<span class="chip-status ' + st[1] + '">' + esc(st[0]) + '</span>') +
+          '<div class="intro-actions pay-acts">' + acts + '</div></li>';
+      };
+      return '<div class="register-wrap"><div data-pay-banner>' + testBanner() + '</div>' +
+        (check.length ? '<section class="register"><h2 class="portal-section-title">Did these lessons happen?</h2>' +
+          '<p class="portal-muted portal-small">Only lessons marked as happened are charged, from 10am the next morning.</p>' +
+          '<ul class="pay-list">' + check.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') +
+        (recent.length ? '<details class="recent" data-keep="lessons-register"' + (check.length ? '' : ' open') + '><summary><h2 class="portal-section-title">Lesson register and payments</h2></summary>' +
+          '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul></details>' : '') + '</div>';
+    }
+
+    // A tutor gets a student's set-up link to send to a parent.
+    function shareLink(url, name) {
+      var text = 'Hi, here\'s the secure Stripe link to set up payments for ' + (name || 'lessons') + ' with Prime Maths Tutoring. ' +
+        'Lessons are then paid automatically the morning after each one, by Direct Debit (or card or Apple Pay if you prefer): ' + url;
+      return '<div class="pay-share"><p class="portal-small">This link works for 24 hours. Send it to the parent:</p>' +
+        '<input class="pay-url" readonly value="' + esc(url) + '">' +
+        '<div class="intro-actions"><a class="btn btn-small btn-wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(text) + '">WhatsApp it</a>' +
+        '<button type="button" class="text-button" data-pay-copy>Copy link</button></div></div>';
+    }
+
+    document.addEventListener('click', function (e) {
+      var setup = e.target.closest('[data-pay-setup]');
+      var share = e.target.closest('[data-pay-share]');
+      if (setup || share) {
+        var btn = setup || share, box = btn.closest('.form');
+        btn.disabled = true;
+        if (box) say(box, 'Opening Stripe…');
+        call({ action: 'setup' }).then(function (r) {
+          if (setup) { location.href = r.url; return; }
+          btn.disabled = false;
+          if (box) say(box, '');
+          var text = 'Could you set up payments for my maths lessons? It\'s Stripe\'s secure page, and lessons are then paid automatically after each one: ' + r.url;
+          if (navigator.share) navigator.share({ title: 'Prime Maths Tutoring payments', text: text }).catch(function () { /* closed */ });
+          else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+        }).catch(function (err) { btn.disabled = false; if (box) say(box, friendly(err), 'error'); else alert(friendly(err)); });
+        return;
+      }
+      var link = e.target.closest('[data-pay-link]');
+      if (link) {
+        var holder = link.parentNode.querySelector('.pay-link-box');
+        link.disabled = true;
+        call({ action: 'setup', student_id: link.dataset.payLink }).then(function (r) {
+          link.disabled = false;
+          holder.innerHTML = shareLink(r.url, firstName(nameOf(link.dataset.payLink)));
+        }).catch(function (err) { link.disabled = false; holder.innerHTML = '<p class="form-status is-error">' + esc(friendly(err)) + '</p>'; });
+        return;
+      }
+      var copy = e.target.closest('[data-pay-copy]');
+      if (copy) {
+        var input = copy.closest('.pay-share').querySelector('.pay-url');
+        input.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(input.value) : Promise.reject()).then(function () { copy.textContent = 'Copied'; })
+          .catch(function () { document.execCommand('copy'); copy.textContent = 'Copied'; });
+        return;
+      }
+      var mark = e.target.closest('[data-mark]');
+      if (mark) {
+        mark.disabled = true;
+        client.rpc('mark_lesson', { p_id: mark.dataset.id, p_status: mark.dataset.mark }).then(check).then(refresh)
+          .catch(function (err) { mark.disabled = false; alert(friendly(err)); });
+        return;
+      }
+      var refund = e.target.closest('[data-pay-refund]');
+      if (refund) {
+        if (!confirm('Refund this lesson in full? The family gets the money back in 5 to 10 days.')) return;
+        refund.disabled = true;
+        call({ action: 'refund', session_id: refund.dataset.payRefund }).then(refresh).catch(function (err) { refund.disabled = false; alert(friendly(err)); });
+        return;
+      }
+      var retry = e.target.closest('[data-pay-retry]');
+      if (retry) {
+        retry.disabled = true;
+        call({ action: 'retry', session_id: retry.dataset.payRetry }).then(refresh).catch(function (err) { retry.disabled = false; alert(friendly(err)); });
+      }
+    });
+
+    return { studentHtml: studentHtml, registerHtml: registerHtml, billingOf: billingOf, money: money,
+      toCheck: function () { return (D.sessions || []).filter(function (x) { return x.status === 'to_check' && x.tutor_id === me.id; }).length; } };
+  })();
 
   // --- Weekly lessons and Google Meet (tutors) --------------------------------------------------------
   // Every tutor can see and set up every student's weekly lesson. Once an admin connects Google, each
@@ -1316,7 +1519,7 @@
 
     function render(r) {
       root = r;
-      root.innerHTML = googleHtml() + '<div class="lessons-layout">' +
+      root.innerHTML = googleHtml() + Pay.registerHtml(who) + '<div class="lessons-layout">' +
         '<section class="lessons-coming" data-coming>' + comingHtml() + '</section>' +
         '<section class="lessons-all"><div data-all>' + allHtml() + '</div>' +
         '<details class="recent" data-keep="lessons-add"' + (active().length ? '' : ' open') + '><summary><h2 class="portal-section-title">Add a weekly lesson</h2></summary>' +
@@ -1936,6 +2139,9 @@
       update.parent_name = form.querySelector('.parent-name').value.trim();
       update.parent_email = email;
       update.parent_updates = form.querySelector('.parent-updates').checked && !!email;
+      var rate = form.querySelector('.rate-input').value.trim();
+      if (rate && !(+rate >= 0 && +rate <= 1000)) return say(form, 'The price per hour should be a number of pounds, like 25.', 'error');
+      update.hourly_rate_pence = rate ? Math.round(+rate * 100) : null;
     }
     var role = form.querySelector('.role-select');
     if (role) update.role = role.value;
