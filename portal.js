@@ -209,6 +209,7 @@
       client.from('billing_accounts').select('*'),
       client.from('lesson_sessions').select('*').order('starts_at', { ascending: false }).limit(staff ? 400 : 120),
       client.from('business_settings').select('*'),
+      staff ? client.from('message_templates').select('*').order('position', { ascending: true }).order('title', { ascending: true }) : Promise.resolve({ data: [] }),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       var r = all[0];
@@ -234,6 +235,7 @@
       D.billing = all[1][2].error ? [] : all[1][2].data;
       D.business = (!all[1][4].error && all[1][4].data && all[1][4].data[0]) || { late_cancel_percent: 100 };
       D.sessions = all[1][3].error ? [] : all[1][3].data;
+      D.templates = all[1][5].error ? [] : all[1][5].data;
     });
   }
 
@@ -1606,6 +1608,8 @@
 
     lessons: function (root) { Lessons.render(root); },
 
+    templates: function (root) { Templates.render(root); },
+
     settings: function (root) {
       root.innerHTML = settingsHtml([
         ['email_handed_in', 'A student hands in work', 'So you know there\'s something to mark'],
@@ -1974,7 +1978,7 @@
       }
     });
 
-    return { studentHtml: studentHtml, registerHtml: registerHtml, billingOf: billingOf, money: money, cancelOf: cancelOf,
+    return { studentHtml: studentHtml, registerHtml: registerHtml, billingOf: billingOf, money: money, amountOf: amountOf, lengthText: lengthText, cancelOf: cancelOf,
       ukMoment: ukMoment, pendingCancel: pendingCancel, when: when,
       toCheck: function () { return (D.sessions || []).filter(function (x) { return x.status === 'to_check' && x.tutor_id === me.id; }).length; } };
   })();
@@ -2791,7 +2795,240 @@
       }
     });
 
-    return { render: render, renderBookings: renderBookings, upcoming: upcoming };
+    return { render: render, renderBookings: renderBookings, upcoming: upcoming, waNumber: waNumber };
+  })();
+
+  // --- Templates (tutors) ---------------------------------------------------------------------------
+  // Ready-written messages. Pick a student and a month, and {{fields}} fill in from the student area;
+  // [brackets] are left for the tutor. Nothing is sent from here: it opens WhatsApp or email to check and send.
+  var Templates = (function () {
+    var TZ = 'Europe/London', DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var section = '', q = '', student = '', month = '', open = null, editing = null, drafts = {}, note = null;
+    var root = null;
+    // What each field shows if we don't know it yet
+    var BLANK = { parent: 'parent\'s name', child: 'child\'s name', child_full: 'child\'s full name', tutor: 'tutor\'s name', me: 'your name',
+      login: 'login email', price: 'price', day: 'day', time: 'time', next: 'day, date and time', when_line: 'When lessons are',
+      month: 'month', today: 'today\'s date', site: 'website', lessons: 'List of lessons', total: 'total', count: 'number of lessons',
+      my_lessons: 'List of your lessons', my_hours: 'total hours' };
+
+    function rows() { return D.templates || []; }
+    function sections() { return rows().map(function (t) { return t.section; }).filter(function (s, i, a) { return a.indexOf(s) === i; }); }
+    function first(name) { return (name || '').trim().split(/\s+/)[0] || ''; }
+    function plural(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+    function monthOf(d) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(d)).slice(0, 7); }
+    function monthName(k) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(k + '-15T12:00:00Z')); }
+    // This month and the five before it, leaving out any the page hasn't got every lesson for
+    function months() {
+      var s = D.sessions || [], from = s.length >= 400 ? monthOf(s[s.length - 1].starts_at) : '', out = [], k = monthOf(Date.now());
+      for (var i = 0; i < 6 && k > from; i++) { out.push(k); var y = +k.slice(0, 4), m = +k.slice(5) - 1; k = m ? y + '-' + String(m).padStart(2, '0') : (y - 1) + '-12'; }
+      return out;
+    }
+    function inMonth(x) { return monthOf(x.starts_at) === month; }
+    function oldestFirst(a, b) { return new Date(a.starts_at) - new Date(b.starts_at); }
+    function booking() { return (D.intros || []).filter(function (b) { return student && b.student_id === student; })[0]; }
+    function hoursText(mins) { return plural(Math.round(mins / 60 * 100) / 100, 'hour'); }
+
+    function values() {
+      var p = student ? profileOf(student) : null, b = booking(), v = { me: first(me.full_name), site: 'https://www.primemathstutoring.co.uk',
+        month: monthName(month), today: new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()) };
+      if (p) {
+        v.parent = first(p.parent_name) || first(b && b.parent_name);
+        v.child = first(p.full_name); v.child_full = p.full_name; v.login = p.email;
+        v.tutor = p.tutor_id ? first((profileOf(p.tutor_id) || {}).full_name) : '';
+        v.price = p.hourly_rate_pence ? Pay.money(p.hourly_rate_pence) : '';
+        var mine = (D.lessons || []).filter(function (l) { return l.student_id === p.id && l.status === 'active'; });
+        if (mine.length) {
+          v.day = DAYS[mine[0].weekday]; v.time = Lessons.clock(Lessons.toMins(mine[0].start_time));
+          var next = Lessons.coming(mine, 60).filter(function (r) { return !r.cancel && !r.live; })[0];
+          if (next) v.next = Lessons.dayLabel(next.key) + ' at ' + Lessons.clock(next.start);
+          v.when_line = 'Lessons are on ' + mine.map(function (l) { return DAYS[l.weekday] + 's at ' + Lessons.clock(Lessons.toMins(l.start_time)); }).join(' and ') +
+            (next ? '. The next one is ' + v.next : '') + '.';
+        }
+        // The month's lessons that cost something, or were free. Cancelled ones with no fee aren't listed.
+        var list = (D.sessions || []).filter(function (x) { return x.student_id === p.id && inMonth(x) && (x.status === 'happened' || x.status === 'late_cancel'); }).sort(oldestFirst);
+        var total = 0, n = 0;
+        var lines = list.map(function (x) {
+          var amt = Pay.amountOf(x), free = x.charge_status === 'free', back = x.charge_status === 'refunded';
+          if (x.status === 'late_cancel' && !amt) return '';
+          if (!free && !back) total += amt;
+          n++;
+          return '• ' + Pay.when(x.starts_at) + ', ' + (x.status === 'late_cancel' ? 'late cancellation' : Pay.lengthText(x.minutes)) + ': ' +
+            (free ? 'free' : Pay.money(amt) + (back ? ' (refunded)' : ''));
+        }).filter(Boolean);
+        if (n) { v.lessons = lines.join('\n'); v.total = Pay.money(total); v.count = plural(n, 'lesson'); }
+      }
+      // My own hours: every lesson I taught that month and marked as happened
+      var taught = {}, mins = 0;
+      (D.sessions || []).filter(function (x) { return x.tutor_id === me.id && x.status === 'happened' && inMonth(x); }).forEach(function (x) {
+        var t = taught[x.student_id] = taught[x.student_id] || { n: 0, mins: 0 }; t.n++; t.mins += x.minutes; mins += x.minutes;
+      });
+      var ids = Object.keys(taught);
+      if (ids.length) {
+        v.my_lessons = ids.map(function (id) { return '• ' + nameOf(id) + ': ' + plural(taught[id].n, 'lesson') + ', ' + hoursText(taught[id].mins); }).sort().join('\n');
+        v.my_hours = hoursText(mins);
+      }
+      return v;
+    }
+    function fill(text, v) { return text.replace(/\{\{(\w+)\}\}/g, function (all, k) { return v[k] || '[' + (BLANK[k] || k) + ']'; }); }
+    function gaps(text) { return (text.match(/\[[^\]\n]+\]/g) || []).length; }
+    function draftKey(t) { return [t.id, student, month].join('|'); }
+    function textOf(t, v) { var d = drafts[draftKey(t)]; return d || { subject: fill(t.subject, v), body: fill(t.body, v) }; }
+
+    // Things worth knowing before sending this one
+    function warnings(t) {
+      var out = [], uses = function (k) { return t.body.indexOf('{{' + k + '}}') !== -1; };
+      if (!t.ready) out.push('This one isn\'t ready to send yet. Only admins can see it.');
+      if (uses('my_lessons') || uses('lessons')) {
+        var left = (D.sessions || []).filter(function (x) { return x.status === 'to_check' && inMonth(x) && (uses('lessons') ? student && x.student_id === student : x.tutor_id === me.id); }).length;
+        if (left) out.push(plural(left, 'lesson') + ' that month ' + (left === 1 ? 'isn\'t' : 'aren\'t') + ' marked in the Lessons tab yet, so ' + (left === 1 ? 'it isn\'t' : 'they aren\'t') + ' counted here.');
+        if (uses('lessons') && student) {
+          var failed = (D.sessions || []).filter(function (x) { return x.student_id === student && inMonth(x) && x.charge_status === 'failed'; }).length;
+          if (failed) out.push(plural(failed, 'payment') + ' for that month didn\'t go through. Sort that out first.');
+          if ((Pay.billingOf(student) || {}).status !== 'active') out.push('Automatic payments aren\'t set up for this student, so check what this says about paying.');
+        }
+        if (uses('lessons') && !student) out.push('Choose a student at the top to fill in their lessons.');
+      }
+      return out;
+    }
+    function gapText(n) { return n ? plural(n, 'thing') + ' in [brackets] still to fill in.' : 'Nothing left to fill in. Read it through, then send.'; }
+
+    function panelHtml(t, v) {
+      var x = textOf(t, v), id = esc(t.id), p = student && profileOf(student);
+      return '<div class="bank-panel form">' +
+        warnings(t).map(function (w) { return '<p class="tpl-warn portal-small">' + esc(w) + '</p>'; }).join('') +
+        '<div class="field"><label for="tpl-body">Message</label><textarea id="tpl-body" class="tpl-body" data-tpl-text="body" rows="' +
+          Math.min(24, x.body.split('\n').reduce(function (n, l) { return n + 1 + Math.floor(l.length / 85); }, 1)) + '">' + esc(x.body) + '</textarea></div>' +
+        '<p class="portal-muted portal-small" data-tpl-gaps>' + gapText(gaps(x.body)) + '</p>' +
+        '<div class="field"><label for="tpl-subject">Subject, if you email it</label><input id="tpl-subject" data-tpl-text="subject" value="' + esc(x.subject) + '"></div>' +
+        '<div class="intro-actions"><button type="button" class="btn btn-small btn-wa" data-tpl-send="wa">Open in WhatsApp</button>' +
+        '<button type="button" class="btn btn-small btn-ghost" data-tpl-send="copy">Copy</button>' +
+        '<button type="button" class="btn btn-small btn-ghost" data-tpl-send="email">Email</button>' +
+        (drafts[draftKey(t)] ? '<button type="button" class="text-button" data-tpl-reset>Start again</button>' : '') +
+        (me.role === 'admin' ? '<button type="button" class="text-button" data-tpl-edit="' + id + '">Change this template</button>' : '') + '</div>' +
+        '<p class="form-status" role="status" aria-live="polite"></p>' +
+        (t.audience === 'parent' && p && !p.parent_name && !(booking() || {}).parent_name
+          ? '<p class="portal-muted portal-small">Add the parent\'s name and email on ' + esc(first(p.full_name)) + '\'s card in Students, and they\'ll fill in here.</p>' : '') + '</div>';
+    }
+    function editHtml(t) {
+      t = t || { id: '', section: section || sections()[0] || '', title: '', audience: 'parent', hint: '', subject: '', body: '', ready: true };
+      return '<form class="bank-panel form" data-tpl-form="' + esc(t.id) + '" novalidate>' +
+        '<div class="field-row"><div class="field"><label for="tf-title">Name</label><input id="tf-title" name="title" maxlength="120" value="' + esc(t.title) + '"></div>' +
+        '<div class="field"><label for="tf-section">Section</label><input id="tf-section" name="section" maxlength="60" list="tf-sections" value="' + esc(t.section) + '">' +
+        '<datalist id="tf-sections">' + sections().map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist></div></div>' +
+        '<div class="field"><label for="tf-hint">When to use it</label><input id="tf-hint" name="hint" maxlength="500" value="' + esc(t.hint) + '"></div>' +
+        '<div class="field"><label for="tf-subject">Email subject</label><input id="tf-subject" name="subject" maxlength="200" value="' + esc(t.subject) + '"></div>' +
+        '<div class="field"><label for="tf-body">Message</label><textarea id="tf-body" class="tpl-body" name="body" maxlength="5000" rows="14">' + esc(t.body) + '</textarea></div>' +
+        '<details class="bank-others"><summary>Fields that fill themselves in</summary><p class="portal-muted portal-small">' +
+          Object.keys(BLANK).map(function (k) { return '<code>{{' + k + '}}</code> ' + esc(BLANK[k].charAt(0).toLowerCase() + BLANK[k].slice(1)); }).join(', ') +
+          '. Put anything the tutor should fill in by hand in [square brackets].</p></details>' +
+        '<label class="tpl-check"><input type="checkbox" name="ready"' + (t.ready ? ' checked' : '') + '> Ready for tutors to use</label>' +
+        '<div class="intro-actions"><button class="btn btn-small" type="submit">Save</button><button type="button" class="text-button" data-tpl-cancel>Cancel</button>' +
+        (t.id ? '<button type="button" class="text-button res-delete" data-tpl-delete="' + esc(t.id) + '">Delete</button>' : '') + '</div>' +
+        '<p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
+    function rowHtml(t, v) {
+      var on = open === t.id;
+      return '<article class="bank-row' + (on ? ' is-open' : '') + '" data-tpl="' + esc(t.id) + '"><div class="bank-top"><div class="bank-name"><h3>' + esc(t.title) + '</h3>' +
+        '<p class="portal-muted portal-small">' + esc(t.hint) + '</p></div><div class="bank-files">' + (t.ready ? '' : '<span class="chip-status">Not ready</span>') +
+        '<button type="button" class="btn btn-small' + (on ? ' btn-ghost' : '') + '" data-tpl-open aria-expanded="' + on + '">' + (on ? 'Close' : 'Open') + '</button></div></div>' +
+        (on ? (editing === t.id ? editHtml(t) : panelHtml(t, v)) : '') + '</article>';
+    }
+    function listHtml() {
+      var words = q.toLowerCase().split(/\s+/).filter(Boolean), v = values();
+      var list = rows().filter(function (t) {
+        if (!words.length) return t.section === section;
+        var hay = (t.title + ' ' + t.hint + ' ' + t.section + ' ' + t.body).toLowerCase();
+        return words.every(function (w) { return hay.indexOf(w) !== -1; });
+      });
+      return list.map(function (t) { return rowHtml(t, v); }).join('') ||
+        '<p class="empty">' + (words.length ? 'No templates match that.' : 'No templates yet.') + '</p>';
+    }
+    function chipsHtml() {
+      return sections().map(function (s) { return '<button type="button" role="tab" data-tpl-section="' + esc(s) + '" aria-selected="' + (!q.trim() && s === section) + '">' + esc(s) + '</button>'; }).join('');
+    }
+    function drawList() { root.querySelector('[data-tpl-list]').innerHTML = listHtml(); root.querySelector('[data-tpl-chips]').innerHTML = chipsHtml(); }
+
+    function render(el) {
+      root = el;
+      var ms = months();
+      if (ms.indexOf(month) === -1) month = ms[0] || monthOf(Date.now());
+      if (sections().indexOf(section) === -1) section = sections()[0] || '';
+      if (student && !profileOf(student)) student = '';
+      var opt = function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === student ? ' selected' : '') + '>' + esc(p.full_name || p.email) + '</option>'; };
+      var mine = students().filter(function (p) { return p.tutor_id === me.id; }), rest = students().filter(function (p) { return p.tutor_id !== me.id; });
+      el.innerHTML = '<div class="stack"><div><h2 class="portal-section-title">Templates</h2>' +
+        '<p class="portal-muted">Choose the student, open a message, fill in anything in [brackets], and send it yourself from WhatsApp or email.</p></div>' +
+        '<div class="form tpl-pick"><div class="field"><label for="tpl-student">Student</label><select id="tpl-student"><option value="">No one chosen</option>' +
+          (mine.length ? '<optgroup label="My students">' + mine.map(opt).join('') + '</optgroup>' : '') +
+          (rest.length ? '<optgroup label="Other students">' + rest.map(opt).join('') + '</optgroup>' : '') + '</select></div>' +
+        '<div class="field"><label for="tpl-month">Month, for statements and hours</label><select id="tpl-month">' +
+          ms.map(function (k) { return '<option value="' + k + '"' + (k === month ? ' selected' : '') + '>' + monthName(k) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="field"><label for="tpl-search">Search</label><input id="tpl-search" type="search" placeholder="e.g. late, refund, mocks" value="' + esc(q) + '"></div></div>' +
+        '<div class="seg" role="tablist" aria-label="Sections" data-tpl-chips>' + chipsHtml() + '</div>' +
+        '<div class="stack tpl-list" data-tpl-list>' + listHtml() + '</div>' +
+        (me.role === 'admin' ? (editing === 'new' ? '<div class="bank-row is-open"><h3>New template</h3>' + editHtml(null) + '</div>'
+          : '<div><button type="button" class="btn btn-small btn-ghost" data-tpl-new>Add a template</button></div>') : '') + '</div>';
+      if (note) { var row = el.querySelector('[data-tpl="' + note.id + '"] .form-status'); if (row) { row.textContent = note.text; row.className = 'form-status is-success'; } note = null; }
+    }
+
+    function current() { return by(rows(), 'id', open)[0]; }
+    document.addEventListener('input', function (e) {
+      if (e.target.id === 'tpl-search') { q = e.target.value; open = editing = null; drawList(); return; }
+      if (!e.target.dataset || !e.target.dataset.tplText || !current()) return;
+      var panel = e.target.closest('.bank-panel');
+      drafts[draftKey(current())] = { subject: panel.querySelector('[data-tpl-text=subject]').value, body: panel.querySelector('[data-tpl-text=body]').value };
+      panel.querySelector('[data-tpl-gaps]').textContent = gapText(gaps(panel.querySelector('[data-tpl-text=body]').value));
+    });
+    document.addEventListener('change', function (e) {
+      if (e.target.id === 'tpl-student') { student = e.target.value; drawList(); }
+      if (e.target.id === 'tpl-month') { month = e.target.value; drawList(); }
+    });
+    document.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!form.dataset || form.dataset.tplForm === undefined) return;
+      e.preventDefault();
+      var id = form.dataset.tplForm, row = { updated_at: new Date().toISOString(), ready: form.elements.ready.checked };
+      ['title', 'section', 'hint', 'subject'].forEach(function (k) { row[k] = form.elements[k].value.trim(); });
+      row.body = form.elements.body.value.trim();
+      if (!row.title || !row.section || !row.body) return say(form, 'Add a name, a section and the message.', 'error');
+      busy(form, true); say(form, 'Saving…');
+      (id ? client.from('message_templates').update(row).eq('id', id).select().single()
+        : client.from('message_templates').insert(row).select().single()).then(check).then(function (saved) {
+        Object.keys(drafts).forEach(function (k) { if (k.indexOf(saved.id + '|') === 0) delete drafts[k]; });
+        editing = null; open = saved.id; section = saved.section; q = ''; note = { id: saved.id, text: 'Saved.' };
+        return load().then(function () { renderTab(tab); });
+      }).catch(function (err) { busy(form, false); say(form, friendly(err), 'error'); });
+    });
+    document.addEventListener('click', function (e) {
+      if (!root || !root.contains(e.target)) return;
+      var hit = function (s) { return e.target.closest(s); }, b;
+      if ((b = hit('[data-tpl-section]'))) { section = b.dataset.tplSection; q = ''; open = editing = null; render(root); return; }
+      if (hit('[data-tpl-open]')) { var id = hit('[data-tpl]').dataset.tpl; open = open === id ? null : id; editing = null; render(root); return; }
+      if ((b = hit('[data-tpl-edit]'))) { editing = b.dataset.tplEdit; render(root); return; }
+      if (hit('[data-tpl-new]')) { editing = 'new'; open = null; render(root); $('tf-title').focus(); return; }
+      if (hit('[data-tpl-cancel]')) { editing = null; render(root); return; }
+      if (hit('[data-tpl-reset]')) { delete drafts[draftKey(current())]; render(root); return; }
+      if ((b = hit('[data-tpl-delete]'))) {
+        if (!confirm('Delete this template for everyone?')) return;
+        client.from('message_templates').delete().eq('id', b.dataset.tplDelete).then(check).then(function () { open = editing = null; return load(); })
+          .then(function () { renderTab(tab); }).catch(function (err) { alert(friendly(err)); });
+        return;
+      }
+      if (!(b = hit('[data-tpl-send]'))) return;
+      var how = b.dataset.tplSend, t = current(), x = textOf(t, values()), n = gaps(x.body), panel = b.closest('.bank-panel');
+      if (how !== 'copy' && (n || !t.ready) && !confirm((t.ready ? '' : 'This template isn\'t ready to send yet. ') + (n ? 'There ' + (n === 1 ? 'is' : 'are') + ' still ' + plural(n, 'thing') + ' in [brackets] to fill in. ' : '') + 'Open it anyway?')) return;
+      if (how === 'copy') {
+        (navigator.clipboard ? navigator.clipboard.writeText(x.body) : Promise.reject()).then(function () { say(panel, 'Copied.', 'success'); },
+          function () { panel.querySelector('textarea').select(); say(panel, 'Press Ctrl+C (or Cmd+C) to copy it.'); });
+      } else if (how === 'wa') {
+        var num = t.audience === 'parent' ? Intros.waNumber((booking() || {}).phone) : '';
+        window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(x.body), '_blank', 'noopener');
+      } else {
+        var p = student && profileOf(student), to = t.audience === 'parent' && p ? p.parent_email || '' : '';
+        location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(x.subject) + '&body=' + encodeURIComponent(x.body.replace(/\n/g, '\r\n'));
+      }
+    });
+    return { render: render };
   })();
 
   // --- Choosing who homework is for: search and pick, so it still works with hundreds of students ------

@@ -66,6 +66,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `tutor-library.sql` | Part 14: the tutor library. Slides, homework and lesson plans only tutors can see, shared with one student at a time |
 | `meet-open.sql` | Part 15: Meet links that let people straight in, whichever account they're signed in to |
 | `meet-hosts.sql` | Part 16: tutors host their own calls on their own Google account |
+| `message-templates.sql` | Part 17: the messages in the tutors' Templates tab |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -265,6 +266,18 @@ can see it. **Shared with students** is what students can see.
 - **Checked and ready for students** can only be ticked by an admin. Until then, other tutors can open a lesson but not
   share it. A tutor can always share files they added themselves.
 - **Add a file to the library** is at the bottom. Tutors can remove files they added; admins can remove any.
+
+## Message templates
+
+The **Templates** tab has a ready-written message for most things a tutor sends: after an intro call, payments, cancellations,
+statements, hours, progress, reviews and the tricky ones.
+
+- Choose the student (and the month, for statements and hours) and names, prices, times and lessons fill themselves in.
+  Anything in [brackets] is for the tutor to fill in. The page counts what's left and asks before opening one with gaps.
+- Nothing is sent from the page. It opens WhatsApp or email with the message in, or copies it.
+- Hours and statements come from the lesson register, so mark lessons as happened first.
+- Admins can change, add and delete templates. Untick **Ready for tutors to use** to keep one to admins only.
+- The wording lives in the database, not in this public repository.
 
 ## Adding a student after their intro call
 

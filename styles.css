@@ -1421,3 +1421,12 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .preview-tabs button[aria-current="true"] { background: color-mix(in srgb, var(--brand) 22%, transparent); color: var(--ink); }
 @media (max-width: 560px) { .preview-overlay { padding: 0; } .preview-box { max-height: 100dvh; height: 100dvh; border-radius: 0; } }
 .intro-account .form-status:empty { display: none; }
+
+/* Message templates */
+.tpl-pick { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: end; }
+.tpl-list { gap: 0.7rem; }
+.tpl-body { line-height: 1.55; }
+.tpl-warn { border-left: 3px solid var(--brand); padding-left: 0.7rem; }
+.tpl-check { display: flex; align-items: center; gap: 0.6rem; }
+.tpl-check input { width: 1.2rem; height: 1.2rem; accent-color: var(--brand); }
+.bank-panel code { font-size: 0.85em; }
