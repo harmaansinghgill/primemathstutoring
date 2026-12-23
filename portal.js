@@ -114,7 +114,7 @@
 
   client.auth.onAuthStateChange(function (event) {
     if (event === 'PASSWORD_RECOVERY') { passwordReturn = null; show('password'); }
-    if (event === 'SIGNED_OUT') { stopLive(); me = null; D = null; setAccount(null); show('login'); }
+    if (event === 'SIGNED_OUT') { stopLive(); me = null; D = null; bank = null; setAccount(null); show('login'); }
   });
 
   client.auth.getSession().then(function (res) {
@@ -164,12 +164,30 @@
   }
 
   // --- Loading everything -------------------------------------------------------------------------
+  // Supabase sends at most 1,000 rows at a time, so long lists are read in pages.
+  function fetchAll(query) {
+    var size = 1000, rows = [];
+    return (function next() {
+      return query().range(rows.length, rows.length + size - 1).then(function (res) {
+        if (res.error) return res;
+        rows = rows.concat(res.data);
+        return res.data.length < size ? { data: rows, error: null } : next();
+      });
+    })();
+  }
+  // The tutor library is long and rarely changes, so it's read once, then again only after a change to it.
+  var bank = null;
+  function loadBank() {
+    if (!staff || bank) return Promise.resolve();
+    return fetchAll(function () { return client.from('library').select('*').order('position', { ascending: true }).order('id', { ascending: true }); })
+      .then(function (res) { bank = res.error ? null : res.data; });
+  }
   function load() {
     var q = [
       client.from('homework').select('*').order('created_at', { ascending: false }),
       client.from('submissions').select('*'),
       client.from('homework_answers').select('*'),
-      client.from('resources').select('*').order('created_at', { ascending: false }),
+      fetchAll(function () { return client.from('resources').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }); }),
       client.from('messages').select('*').order('created_at', { ascending: true }),
       client.from('thread_reads').select('*'),
       client.from('notifications').select('*').order('created_at', { ascending: false }).limit(60),
@@ -192,7 +210,7 @@
       client.from('lesson_sessions').select('*').order('starts_at', { ascending: false }).limit(staff ? 400 : 120),
       client.from('business_settings').select('*'),
     ]);
-    return Promise.all([Promise.all(q), extra]).then(function (all) {
+    return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       var r = all[0];
       var answers = {};
       check(r[2]).forEach(function (a) { answers[a.homework_id] = a; });
@@ -280,6 +298,7 @@
       // Empty the hidden tabs, so the same form is never on the page twice
       if (other !== name) {
         var dynamic = staff && { homework: 'staff-homework', students: 'staff-students', resources: 'staff-resources' }[other];
+        if (staff && other === 'resources') $('staff-library').innerHTML = '';
         if (dynamic) $(dynamic).innerHTML = ''; else if (!staff || other !== 'homework') panel.innerHTML = '';
       }
     });
@@ -598,7 +617,7 @@
     return '<button type="button" class="file-link" data-path="' + esc(path) + '" data-name="' + esc(name) + '" title="' + esc(name) + '"><span>' + esc(label || name) + '</span></button>';
   }
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('.file-link');
+    var b = e.target.closest('.file-link[data-path]');
     if (b) download(b.dataset.path, b.dataset.name, b);
   });
 
@@ -1042,14 +1061,14 @@
     function redraw(lib) { var staffView = lib.hasAttribute('data-staff'); render(lib.parentNode, staffView); }
 
     document.addEventListener('input', function (e) {
-      if (!e.target.classList.contains('lib-search')) return;
+      if (!e.target.classList.contains('lib-search') || e.target.classList.contains('bank-search')) return;
       var lib = e.target.closest('.lib');
       q = e.target.value;
       lib.querySelector('.lib-body').innerHTML = body(lib.hasAttribute('data-staff'));
     });
     document.addEventListener('click', function (e) {
       var lib = e.target.closest('.lib');
-      if (!lib) return;
+      if (!lib || lib.hasAttribute('data-bank')) return;
       var go = e.target.closest('[data-lib-go]');
       if (go) { path = clean(go.dataset.libGo); q = ''; redraw(lib); lib = document.querySelector('.lib'); if (lib) lib.scrollIntoView({ block: 'nearest' }); return; }
       if (e.target.closest('[data-lib-new]')) {
@@ -1092,6 +1111,239 @@
         .catch(function (err) { f.querySelector('button[type="submit"]').disabled = false; alert(friendly(err)); });
     });
     return { render: render, folders: folders, clean: clean, open: function (p) { path = clean(p); q = ''; } };
+  })();
+
+  // ---- The tutor library: every lesson's slides, homework and plan, for tutors only ----
+  // Each lesson has its own folder. Ticking a student shares that file with them: it adds a row to their
+  // resources that points at the library file, and unticking takes the row away. The file itself never moves.
+  // The database enforces the rules (portal-setup/tutor-library.sql): lesson plans can't be shared, and a
+  // lesson has to be checked by an admin before other tutors can share it.
+  var Bank = (function () {
+    var view = 'library', path = '', q = '', open = null, note = null;
+    var KIND = { slides: 'Slides', homework: 'Homework', plan: 'Lesson plan', guide: 'Tutor guide', other: 'File' };
+    var sorter = new Intl.Collator('en-GB', { numeric: true, sensitivity: 'base' });
+    function rows() { return bank || []; }
+    function leaf(p) { return p.slice(p.lastIndexOf('/') + 1); }
+    function parentOf(p) { return p.indexOf('/') < 0 ? '' : p.slice(0, p.lastIndexOf('/')); }
+    function inside(f, p) { return !p || f === p || f.indexOf(p + '/') === 0; }
+    function shareable(f) { return f.kind !== 'plan' && f.kind !== 'guide'; }
+    function mayShare(files) { return me.role === 'admin' || files.every(function (f) { return f.checked || f.created_by === me.id; }); }
+    function mayEdit(f) { return me.role === 'admin' || f.created_by === me.id; }
+
+    // What a file is called next to others: 'Homework', or its title when a lesson has two of them
+    function label(f, files) {
+      return files.length > 1 ? (f.kind === 'other' || by(files, 'kind', f.kind).length > 1 ? f.title : KIND[f.kind]) : (f.kind === 'other' ? 'Open' : KIND[f.kind]);
+    }
+    // Folders, and which of them are lessons (they hold a plan, or slides and homework, and no folders)
+    function tree() {
+      var all = {}, files = {};
+      rows().forEach(function (r) {
+        (files[r.folder] = files[r.folder] || []).push(r);
+        for (var f = r.folder; f; f = parentOf(f)) all[f] = true;
+      });
+      var list = Object.keys(all), parents = {};
+      list.forEach(function (f) { parents[parentOf(f)] = true; });
+      return {
+        list: list, files: files,
+        lesson: function (f) { return !!f && !parents[f] && isLesson(files[f] || []); },
+      };
+    }
+    function isLesson(files) {
+      var has = function (k) { return by(files, 'kind', k).length > 0; };
+      return has('plan') || (has('slides') && has('homework'));
+    }
+    function byPlace(t) {
+      var pos = function (f) { return Math.min.apply(null, (t.files[f] || [{ position: 0 }]).map(function (r) { return r.position; })); };
+      return function (a, b) { return pos(a) - pos(b) || sorter.compare(leaf(a), leaf(b)); };
+    }
+    function sharesOf(files) {
+      var ids = files.map(function (f) { return f.id; });
+      return D.resources.filter(function (r) { return r.library_id && ids.indexOf(r.library_id) >= 0; });
+    }
+    function sharedLine(files) {
+      var who = {};
+      sharesOf(files).forEach(function (r) {
+        var f = by(files, 'id', r.library_id)[0];
+        (who[r.student_id] = who[r.student_id] || []).push(KIND[f.kind].toLowerCase());
+      });
+      var names = Object.keys(who).map(function (id) { return firstName(nameOf(id)) + ' (' + who[id].sort().reverse().join(', ') + ')'; });
+      return names.length ? 'Shared with ' + names.sort(sorter.compare).join(', ') : '';
+    }
+
+    function studentRow(p, files) {
+      return '<tr><th scope="row">' + esc(p.full_name || p.email) + '</th>' + files.map(function (f) {
+        var on = D.resources.some(function (r) { return r.library_id === f.id && r.student_id === p.id; });
+        return '<td><input type="checkbox" data-bank-share="' + esc(f.id) + '" data-student="' + esc(p.id) + '" aria-label="' +
+          esc('Share ' + f.title + ' with ' + (p.full_name || p.email)) + '"' + (on ? ' checked' : '') + '></td>';
+      }).join('') + '</tr>';
+    }
+    function grid(list, files) {
+      return '<div class="bank-scroll"><table class="bank-table"><thead><tr><th scope="col">Student</th>' + files.map(function (f) {
+        return '<th scope="col">' + esc(files.length > 1 ? label(f, files) : 'Share') + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        list.map(function (p) { return studentRow(p, files); }).join('') + '</tbody></table></div>';
+    }
+    function panel(key, files) {
+      var share = files.filter(shareable), all = students();
+      var mine = all.filter(function (p) { return p.tutor_id === me.id || !p.tutor_id; }), others = all.filter(function (p) { return mine.indexOf(p) < 0; });
+      var checked = files.every(function (f) { return f.checked; });
+      var html = '<div class="bank-panel">';
+      if (share.length && me.role === 'admin') html += '<label class="toggle"><input type="checkbox" data-bank-check' + (checked ? ' checked' : '') + '><span><strong>Checked and ready for students</strong>' +
+        '<span class="portal-muted portal-small">Until this is ticked, only you can share it.</span></span></label>';
+      if (!share.length) html += '<p class="portal-muted">This is for tutors only, so it can\'t be shared with a student.</p>';
+      else if (!mayShare(share)) html += '<p class="portal-muted">You can teach from this now. It can be shared with students once an admin has checked it.</p>';
+      else if (!all.length) html += '<p class="portal-muted">No students yet.</p>';
+      else html += '<p class="portal-muted portal-small">Tick what each student should see. It\'s in their Resources straight away. Untick to take it back.' +
+        (files.some(function (f) { return f.kind === 'plan'; }) ? ' Lesson plans are never shared.' : '') + '</p>' +
+        (mine.length ? grid(mine, share) : '') +
+        (others.length ? '<details class="bank-others" data-keep="bank-others"' + (mine.length ? '' : ' open') + '><summary>Other tutors\' students</summary>' + grid(others, share) + '</details>' : '');
+      var edit = files.filter(mayEdit);
+      if (edit.length) html += '<details class="bank-others" data-keep="bank-remove"><summary>Remove from the library</summary><p class="portal-muted portal-small">This deletes the file and takes it away from every student it was shared with.</p><div class="bank-remove">' +
+        edit.map(function (f) { return '<button type="button" class="text-button" data-bank-remove="' + esc(f.id) + '">Remove: ' + esc(files.length > 1 ? label(f, files) : 'this file') + '</button>'; }).join('') + '</div></details>';
+      return html + '<p class="form-status' + (note && note.key === key ? ' is-' + note.kind : '') + '" role="status" aria-live="polite">' + (note && note.key === key ? esc(note.text) : '') + '</p></div>';
+    }
+    // One row: a whole lesson (key is its folder) or a single file (key is its id)
+    function row(key, title, files, where) {
+      var on = open === key, line = sharedLine(files), share = files.filter(shareable);
+      files = files.slice().sort(function (a, b) { return Object.keys(KIND).indexOf(a.kind) - Object.keys(KIND).indexOf(b.kind); });
+      return '<article class="bank-row' + (on ? ' is-open' : '') + '" data-bank-key="' + esc(key) + '"><div class="bank-top"><div class="bank-name"><h3>' + esc(title) + '</h3>' +
+        (where ? '<p class="portal-muted portal-small">' + esc(where) + '</p>' : '') +
+        (share.length && !share.every(function (f) { return f.checked; }) ? '<p class="portal-muted portal-small">Not checked yet</p>' : '') +
+        (line ? '<p class="bank-shared portal-small">' + esc(line) + '</p>' : '') + '</div><div class="bank-files">' +
+        files.map(function (f) { return f.file_path ? '<button type="button" class="file-link" data-bank-open="' + esc(f.file_path) + '" aria-label="' + esc('Open ' + f.title) + '"><span>' + esc(label(f, files)) + '</span></button>' : ''; }).join('') +
+        '<button type="button" class="btn btn-ghost btn-small btn-cant" data-bank-panel aria-expanded="' + on + '">' + (on ? 'Close' : share.length ? 'Share' : 'More') + '</button></div></div>' +
+        (on ? panel(key, files) : '') + '</article>';
+    }
+    function tile(f, t) {
+      var lessons = t.list.filter(function (x) { return inside(x, f) && t.lesson(x); }).length;
+      var n = rows().filter(function (r) { return inside(r.folder, f); }).length;
+      return '<button type="button" class="lib-folder" data-bank-go="' + esc(f) + '"><span class="lib-icon" aria-hidden="true"></span><span class="lib-name">' + esc(leaf(f)) +
+        '</span><span class="portal-muted portal-small">' + (lessons ? plural(lessons, 'lesson') : plural(n, 'file')) + '</span></button>';
+    }
+
+    function body() {
+      if (!bank) return '<p class="empty">The library couldn\'t be loaded. Refresh the page to try again.</p>';
+      if (!rows().length) return '<p class="empty">Nothing in the library yet. Add a file below.</p>';
+      var t = tree(), w = q.toLowerCase().split(/\s+/).filter(Boolean);
+      var words = function (s) { s = s.toLowerCase(); return w.every(function (x) { return s.indexOf(x) >= 0; }); };
+      if (w.length) {
+        var L = t.list.filter(function (f) { return t.lesson(f) && words(leaf(f) + ' ' + f + ' ' + t.files[f].map(function (r) { return r.title; }).join(' ')); }).sort(byPlace(t));
+        // A lesson code such as P4 finds P4 itself first, before P40 to P49
+        if (w.length === 1) L.sort(function (a, b) { return (leaf(b).toLowerCase().split(' ')[0] === w[0]) - (leaf(a).toLowerCase().split(' ')[0] === w[0]); });
+        var loose = rows().filter(function (r) { return !t.lesson(r.folder) && words(r.title + ' ' + r.folder); });
+        var found = L.length + loose.length;
+        return '<p class="portal-muted portal-small lib-count">' + (found ? plural(found, 'result') : 'Nothing matches “' + esc(q) + '”. Try fewer words.') + '</p>' +
+          L.slice(0, 60).map(function (f) { return row(f, leaf(f), t.files[f], parentOf(f).split('/').join(' / ')); }).join('') +
+          loose.slice(0, 60).map(function (r) { return row(r.id, r.title, [r], r.folder.split('/').join(' / ')); }).join('') +
+          (found > 60 ? '<p class="portal-muted portal-small">Showing the first 60. Add another word to narrow it down.</p>' : '');
+      }
+      var crumbs = '<nav class="lib-crumbs" aria-label="Folders"><button type="button" data-bank-go=""' + (path ? '' : ' aria-current="page"') + '>Tutor library</button>' +
+        (path ? path.split('/').map(function (part, i, all) {
+          return '<span aria-hidden="true">/</span><button type="button" data-bank-go="' + esc(all.slice(0, i + 1).join('/')) + '"' + (i === all.length - 1 ? ' aria-current="page"' : '') + '>' + esc(part) + '</button>'; }).join('') : '') + '</nav>';
+      var kids = t.list.filter(function (f) { return parentOf(f) === path; }).sort(byPlace(t));
+      var here = t.lesson(path) ? [] : (t.files[path] || []).slice().sort(function (a, b) { return a.position - b.position || sorter.compare(a.title, b.title); });
+      var subs = kids.filter(function (f) { return !t.lesson(f); }).sort(function (a, b) { return sorter.compare(a, b); }), last = '';
+      return crumbs + (subs.length ? '<div class="lib-folders">' + subs.map(function (f) { return tile(f, t); }).join('') + '</div>' : '') +
+        here.map(function (r) { return row(r.id, r.title, [r]); }).join('') +
+        kids.filter(t.lesson).map(function (f) {
+          var s = t.files[f][0].section, head = s && s !== last ? '<h2 class="bank-section">' + esc(s) + '</h2>' : '';
+          last = s || last;
+          return head + row(f, leaf(f), t.files[f]);
+        }).join('') + (t.lesson(path) ? row(path, leaf(path), t.files[path]) : '');
+    }
+    function render(root) {
+      var t = tree();
+      if (path && t.list.indexOf(path) < 0) path = '';
+      root.innerHTML = '<div class="lib" data-bank><div class="lib-bar"><input type="search" class="lib-search bank-search" placeholder="Search by lesson, topic or code (P45)" aria-label="Search the tutor library" value="' + esc(q) + '" autocomplete="off"></div><div class="lib-body">' + body() + '</div></div>';
+      $('bank-folders').innerHTML = t.list.sort(sorter.compare).map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+      if (!$('bank-add').open) $('bank-folder').value = t.lesson(path) ? parentOf(path) : path;
+    }
+    function draw() { keepState($('staff-library'), function () { render($('staff-library')); }); }
+    function say2(key, text, kind) { note = { key: key, text: text, kind: kind }; }
+    function filesFor(key) { return rows().filter(function (r) { return r.id === key || r.folder === key; }); }
+    function reloadBank() { bank = null; return refresh(); }
+
+    function share(box) {
+      var key = box.closest('.bank-row').dataset.bankKey, f = by(rows(), 'id', box.dataset.bankShare)[0], p = profileOf(box.dataset.student);
+      var name = firstName(p.full_name || p.email), what = f.kind === 'other' || by(filesFor(key), 'kind', f.kind).length > 1 ? f.title : KIND[f.kind];
+      box.disabled = true;
+      // Students see files for their subjects. Lessons are maths; anyone without maths on their card still gets it as "All subjects".
+      (box.checked
+        ? client.from('resources').insert({ library_id: f.id, student_id: p.id, title: f.title, folder: 'Lessons' + (f.folder ? '/' + leaf(f.folder) : ''), subject: (p.subjects || []).indexOf('maths') >= 0 ? 'maths' : 'all' })
+        : client.from('resources').delete().eq('library_id', f.id).eq('student_id', p.id)
+      ).then(check).then(function () {
+        say2(key, box.checked ? what + ' shared with ' + name + '.' : what + ' taken back from ' + name + '.', 'success');
+        return refresh();
+      }).catch(function (e) { box.checked = !box.checked; box.disabled = false; say2(key, friendly(e), 'error'); draw(); });
+    }
+
+    document.addEventListener('input', function (e) {
+      if (!e.target.classList.contains('bank-search')) return;
+      q = e.target.value; open = null; note = null;
+      e.target.closest('.lib').querySelector('.lib-body').innerHTML = body();
+    });
+    document.addEventListener('change', function (e) {
+      if (e.target.dataset.bankShare) return share(e.target);
+      if (e.target.hasAttribute('data-bank-check')) {
+        var key = e.target.closest('.bank-row').dataset.bankKey, on = e.target.checked;
+        e.target.disabled = true;
+        client.from('library').update({ checked: on }).in('id', filesFor(key).map(function (f) { return f.id; })).then(check)
+          .then(function () { say2(key, on ? 'Marked as checked. Any tutor can share it now.' : 'Marked as not checked.', 'success'); return reloadBank(); })
+          .catch(function (er) { say2(key, friendly(er), 'error'); draw(); });
+      }
+    });
+    document.addEventListener('click', function (e) {
+      var v = e.target.closest('[data-res-view]');
+      if (v) { view = v.dataset.resView; renderTab('resources'); return; }
+      if (!e.target.closest('[data-bank]')) return;
+      var b;
+      if ((b = e.target.closest('[data-bank-go]'))) { path = b.dataset.bankGo; q = ''; open = null; note = null; render($('staff-library')); $('res-views').scrollIntoView({ block: 'nearest' }); return; }
+      if ((b = e.target.closest('[data-bank-panel]'))) {
+        var key = b.closest('.bank-row').dataset.bankKey;
+        open = open === key ? null : key; note = null; render($('staff-library'));
+        var again = Array.prototype.filter.call(document.querySelectorAll('#staff-library .bank-row'), function (x) { return x.dataset.bankKey === key; })[0];
+        if (again) again.querySelector('[data-bank-panel]').focus();
+        return;
+      }
+      if ((b = e.target.closest('[data-bank-open]'))) {
+        // The new tab has to open during the click, or browsers block it
+        var win = window.open('', '_blank');
+        client.storage.from(BUCKET).createSignedUrl(b.dataset.bankOpen, 3600).then(function (res) {
+          if (res.error) { if (win) win.close(); return alertInline(b, friendly(res.error)); }
+          if (win) { win.opener = null; win.location.href = res.data.signedUrl; } else location.href = res.data.signedUrl;
+        });
+        return;
+      }
+      if ((b = e.target.closest('[data-bank-remove]'))) {
+        if (b.dataset.confirm !== 'yes') { b.dataset.confirm = 'yes'; b.textContent = 'Click again to remove'; return; }
+        var f = by(rows(), 'id', b.dataset.bankRemove)[0];
+        b.disabled = true;
+        client.from('library').delete().eq('id', f.id).then(check).then(function () {
+          if (f.file_path) client.storage.from(BUCKET).remove([f.file_path]);
+          return reloadBank();
+        }).catch(function (er) { b.disabled = false; alertInline(b, friendly(er)); });
+      }
+    });
+    $('bank-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var form = e.target, title = $('bank-title').value.trim(), file = $('bank-file').files[0], folder = Library.clean($('bank-folder').value);
+      if (!title || !file) return say(form, 'Add a title and choose a file.', 'error');
+      busy(form, true); say(form, 'Uploading…');
+      var id = null;
+      client.from('library').insert({ title: title, kind: $('bank-kind').value, folder: folder, position: 9999 }).select().single().then(function (res) {
+        id = check(res).id;
+        return upload('library/' + id + '/' + safeFileName(file.name), file);
+      }).then(function (p) {
+        return client.from('library').update({ file_path: p, file_name: storedName(p, file.name) }).eq('id', id).then(check);
+      }).then(function () {
+        busy(form, false); form.reset(); path = folder; q = '';
+        say(form, 'Added to the library.', 'success');
+        return reloadBank();
+      }).catch(function (err) {
+        busy(form, false); say(form, friendly(err), 'error');
+        if (id) client.from('library').delete().eq('id', id).then(function () {}); // no half-added files
+      });
+    });
+    return { render: render, view: function () { return view; } };
   })();
 
   document.addEventListener('submit', function (e) {
@@ -1337,6 +1589,11 @@
     },
 
     resources: function () {
+      var lib = Bank.view() === 'library';
+      $('res-library').hidden = !lib; $('res-shared').hidden = lib;
+      $('res-views').querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-selected', String((b.dataset.resView === 'library') === lib)); });
+      if (lib) { $('staff-resources').innerHTML = ''; Bank.render($('staff-library')); return; }
+      $('staff-library').innerHTML = '';
       $('res-student').innerHTML = '<option value="">Everyone taking the subject</option>' + students().map(function (p) {
         return '<option value="' + esc(p.id) + '">Only ' + esc(p.full_name || p.email) + '</option>';
       }).join('');
@@ -2794,7 +3051,7 @@
     var r = by(D.resources, 'id', b.closest('.res-card').dataset.id)[0];
     client.from('resources').delete().eq('id', r.id).then(function (res) {
       if (res.error) return alertInline(b, friendly(res.error));
-      if (r.file_path) client.storage.from(BUCKET).remove([r.file_path]);
+      if (r.file_path && !r.library_id) client.storage.from(BUCKET).remove([r.file_path]); // a library file stays in the library
       refresh();
     });
   });

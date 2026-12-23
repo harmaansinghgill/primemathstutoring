@@ -1371,8 +1371,30 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .lib-move { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 0.9rem; padding: 0.9rem 1.1rem; border: 1px dashed var(--brand); border-radius: 12px; }
 .lib-move label { display: grid; gap: 0.35rem; flex: 1; min-width: 12rem; font-size: 0.9rem; }
 .lib-move input { min-height: 2.5rem; padding: 0 0.8rem; border-radius: 10px; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink); font: inherit; }
+#res-views { margin-bottom: 1rem; }
+.bank-row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.7rem 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+.bank-row.is-open { border-color: var(--brand); }
+.bank-top { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem 1rem; }
+.bank-name { display: grid; gap: 0.1rem; min-width: 0; overflow-wrap: anywhere; }
+.bank-name h3 { font-size: 1.02rem; }
+.bank-shared { color: var(--brand); }
+.bank-files { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; flex: none; }
+.bank-section { font-size: 1.15rem; margin-top: 0.6rem; }
+.bank-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; border-top: 1px solid var(--line); padding-top: 0.9rem; }
+.bank-scroll { overflow-x: auto; }
+.bank-table { border-collapse: collapse; width: 100%; max-width: 32rem; }
+.bank-table th, .bank-table td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); text-align: center; font-weight: 500; }
+.bank-table thead th { color: var(--ink-2); font-size: 0.875rem; }
+.bank-table th:first-child { text-align: left; padding-left: 0; }
+.bank-table input { width: 1.25rem; height: 1.25rem; accent-color: var(--brand); cursor: pointer; }
+.bank-others > summary { cursor: pointer; color: var(--ink-2); font-size: 0.9375rem; }
+.bank-others[open] > summary { margin-bottom: 0.5rem; }
+.bank-remove { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; margin-top: 0.4rem; }
+.bank-panel .form-status:empty { display: none; }
 @media (max-width: 560px) {
   .res-card { flex-direction: column; align-items: stretch; }
+  .bank-top { flex-direction: column; align-items: stretch; }
+  .bank-files { justify-content: flex-start; }
   .res-actions { flex-wrap: wrap; }
   .lib-folders { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }

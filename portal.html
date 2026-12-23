@@ -275,6 +275,50 @@
       </div>
 
       <div class="app-panel" id="t-resources" hidden>
+        <div class="seg" role="tablist" aria-label="Which resources" id="res-views">
+          <button type="button" role="tab" data-res-view="library" aria-selected="true">Tutor library</button>
+          <button type="button" role="tab" data-res-view="shared" aria-selected="false">Shared with students</button>
+        </div>
+
+        <!-- Only tutors see this: every lesson's slides, homework and plan, and who each one is shared with -->
+        <div id="res-library" class="stack">
+          <div id="staff-library"></div>
+          <details class="portal-note share-box" id="bank-add">
+            <summary><h2>Add a file to the library</h2></summary>
+            <form class="form" id="bank-form" novalidate>
+              <div class="field-row">
+                <div class="field">
+                  <label for="bank-title">Title</label>
+                  <input id="bank-title" required placeholder="e.g. Vectors: extra practice">
+                </div>
+                <div class="field">
+                  <label for="bank-kind">What it is</label>
+                  <select id="bank-kind">
+                    <option value="homework">Homework</option>
+                    <option value="slides">Slides</option>
+                    <option value="plan">Lesson plan (tutors only)</option>
+                    <option value="guide">Tutor guide (tutors only)</option>
+                    <option value="other">Something else</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="bank-folder">Folder <span class="optional">Optional</span></label>
+                <input id="bank-folder" list="bank-folders" autocomplete="off" placeholder="e.g. GCSE/GCSE Maths/Topic tests">
+                <datalist id="bank-folders"></datalist>
+              </div>
+              <div class="field">
+                <label for="bank-file">File</label>
+                <input id="bank-file" type="file" required>
+              </div>
+              <p class="portal-muted portal-small">Only tutors see it until you share it with a student.</p>
+              <button class="btn btn-block" type="submit">Add</button>
+              <p class="form-status" role="status" aria-live="polite"></p>
+            </form>
+          </details>
+        </div>
+
+        <div id="res-shared" class="stack" hidden>
         <details class="portal-note share-box" id="res-share">
           <summary><h2>Share a file</h2></summary>
           <form class="form" id="res-form" novalidate>
@@ -313,6 +357,7 @@
           </form>
         </details>
         <div id="staff-resources"></div>
+        </div>
       </div>
 
       <div class="app-panel" id="t-lessons" hidden></div>

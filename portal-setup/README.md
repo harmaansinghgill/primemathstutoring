@@ -63,6 +63,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `intro-accounts.sql` | Part 11: links an intro booking to the account made from it |
 | `account-review.sql` | Part 12: on the 1st of each month, tells admins about any student account due for deletion (no lessons for 12 months), to match the privacy page |
 | `free-lessons.sql` | Part 13: free lessons. "First lesson is free" on a weekly lesson marks it free in the register, and it's never charged |
+| `tutor-library.sql` | Part 14: the tutor library. Slides, homework and lesson plans only tutors can see, shared with one student at a time |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -237,6 +238,19 @@ What matters is how much notice they gave and why. Both are saved with the lesso
    and account number `00012345`, or the card `4242 4242 4242 4242` with any future date and any CVC.
 5. When ready for real payments, finish activating the Stripe account, then swap the secret for the `sk_live_` key.
    Families who set up in test mode need to set up again.
+
+## The tutor library
+
+In the **Resources** tab, **Tutor library** holds every lesson's slides, homework and lesson plan. Only tutors and admins
+can see it. **Shared with students** is what students can see.
+
+- **Share** on a lesson lists the students. Tick Slides or Homework and it's in that student's Resources straight away,
+  in a folder called Lessons. Untick to take it back. The lesson then says who has it.
+- No copies are made, so replacing a file in the library updates it for everyone it's shared with.
+- Lesson plans and tutor guides can never be shared. The database refuses, not just the page.
+- **Checked and ready for students** can only be ticked by an admin. Until then, other tutors can open a lesson but not
+  share it. A tutor can always share files they added themselves.
+- **Add a file to the library** is at the bottom. Tutors can remove files they added; admins can remove any.
 
 ## Adding a student after their intro call
 
