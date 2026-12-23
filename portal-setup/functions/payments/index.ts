@@ -111,6 +111,18 @@ async function setupLink(studentId: string) {
   await dropTestDetails();
   let [b] = await sql`select * from public.billing_accounts where student_id = ${studentId}`;
   if (b && b.livemode !== LIVE) throw new Error('This family set up payments with the live Stripe account. Switch back to the live key to change it.');
+  // If the family's Stripe record was deleted in the Stripe dashboard (and payments aren't set up yet), start a new one.
+  let fresh = false;
+  if (b && b.status !== 'active') {
+    const gone = await stripe('GET', 'customers/' + b.stripe_customer_id).then(
+      (c) => c?.deleted === true,
+      (e) => (/no such customer/i.test(e.message) ? true : Promise.reject(e)));
+    if (gone) {
+      await sql`delete from public.billing_accounts where student_id = ${studentId} and status <> 'active'`;
+      b = undefined;
+      fresh = true;
+    }
+  }
   if (!b) {
     // The family's Stripe record. Stripe emails Direct Debit notices to whoever fills in the form.
     const cus = await stripe('POST', 'customers', {
@@ -118,7 +130,7 @@ async function setupLink(studentId: string) {
       name: p.parent_name || p.full_name || undefined,
       description: 'Prime Maths Tutoring: ' + (p.full_name || p.email),
       metadata: { student_id: studentId },
-    }, 'customer-' + (LIVE ? 'live-' : '') + studentId);
+    }, 'customer-' + (LIVE ? 'live-' : '') + studentId + (fresh ? '-' + Date.now() : ''));
     [b] = await sql`insert into public.billing_accounts (student_id, stripe_customer_id, livemode) values (${studentId}, ${cus.id}, ${LIVE})
       on conflict (student_id) do update set updated_at = now() returning *`;
   }
