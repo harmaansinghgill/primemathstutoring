@@ -1430,3 +1430,10 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .tpl-check { display: flex; align-items: center; gap: 0.6rem; }
 .tpl-check input { width: 1.2rem; height: 1.2rem; accent-color: var(--brand); }
 .bank-panel code { font-size: 0.85em; }
+
+/* Another tutor taking one lesson */
+.cover-line, .cover-box { grid-column: 1 / -1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; border-top: 1px solid var(--line); padding-top: 0.7rem; }
+.cover-box { flex-direction: column; align-items: stretch; }
+.cover-give { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.cover-give select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem 0.7rem; min-width: 0; }
+.cover-box .form-status:empty { display: none; }

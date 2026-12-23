@@ -210,6 +210,7 @@
       client.from('lesson_sessions').select('*').order('starts_at', { ascending: false }).limit(staff ? 400 : 120),
       client.from('business_settings').select('*'),
       staff ? client.from('message_templates').select('*').order('position', { ascending: true }).order('title', { ascending: true }) : Promise.resolve({ data: [] }),
+      client.from('lesson_covers').select('*').gte('lesson_date', new Date(Date.now() - 86400000).toISOString().slice(0, 10)),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       var r = all[0];
@@ -236,6 +237,7 @@
       D.business = (!all[1][4].error && all[1][4].data && all[1][4].data[0]) || { late_cancel_percent: 100 };
       D.sessions = all[1][3].error ? [] : all[1][3].data;
       D.templates = all[1][5].error ? [] : all[1][5].data;
+      D.covers = all[1][6].error ? [] : all[1][6].data;
     });
   }
 
@@ -878,7 +880,8 @@
       var l = next.l, start = next.start;
       return '<div class="next-lesson-wrap"><div class="next-lesson' + (next.live ? ' is-live' : '') + '"><div><p class="next-lesson-label">' + (next.live ? 'Your lesson is starting' : 'Your next lesson') + '</p>' +
         '<p class="next-lesson-when">' + esc(next.live ? 'Now' : Lessons.dayLabel(next.key)) + ', ' + esc(Lessons.clock(start)) + ' to ' + esc(Lessons.clock(start + l.minutes)) + '</p>' +
-        '<p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOf(l.tutor_id)) + ' &middot; same link every week</p></div>' +
+        '<p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOf(next.tutor)) + (next.tutor !== l.tutor_id ? ', this time only' : '') + ' &middot; same link every week</p>' +
+        '<p class="portal-muted portal-small">Sign in to a Google account before you join (any one will do), and you\'ll go straight in.</p></div>' +
         '<div class="next-lesson-acts">' + (l.meet_link ? '<a class="btn btn-join" href="' + esc(l.meet_link) + '" target="_blank" rel="noopener">Join on Google Meet</a>'
           : '<p class="portal-muted portal-small">Your Google Meet link will appear here.</p>') +
         '<button type="button" class="btn btn-ghost btn-cant" data-cancel-open data-lesson="' + esc(l.id) + '">Can\'t make it?</button></div></div>' + cancelled + '</div>';
@@ -2017,7 +2020,8 @@
           if (l.status !== 'active' || l.weekday !== dow(key) || key < l.starts_on) return;
           var s = toMins(l.start_time), e = s + l.minutes;
           if (i === 0 && e <= now.mins) return;
-          out.push({ l: l, key: key, start: s, live: i === 0 && s - 10 <= now.mins && now.mins < e, cancel: Pay.cancelOf(l.id, key) });
+          var cover = (D.covers || []).filter(function (c) { return c.lesson_id === l.id && c.lesson_date === key; })[0] || null;
+          out.push({ l: l, key: key, start: s, live: i === 0 && s - 10 <= now.mins && now.mins < e, cancel: Pay.cancelOf(l.id, key), cover: cover, tutor: (cover && cover.tutor_id) || l.tutor_id });
         });
       }
       return out.sort(function (a, b) { return a.key === b.key ? a.start - b.start : a.key < b.key ? -1 : 1; });
@@ -2074,9 +2078,43 @@
           : '<span class="portal-muted portal-small">An admin connects this.</span>') + '</div></div>';
     }
 
+    // Another tutor taking one lesson: ask the others, take it, or pass it to someone (see lesson-cover.sql)
+    var swap = null;
+    function coverHtml(r) {
+      var id = r.l.id + '|' + r.key, asked = r.cover && r.cover.asked, mine = r.tutor === me.id, usual = r.l.tutor_id === me.id;
+      var act = function (kind, text, big, tutor) { return '<button type="button" class="' + (big ? 'btn btn-small' : 'text-button') + '" data-cover-do="' + kind + '" data-slot="' + esc(id) + '"' + (tutor ? ' data-tutor="' + esc(tutor) + '"' : '') + '>' + text + '</button>'; };
+      var line = !asked ? '' : '<div class="cover-line"><p><strong>' + (mine ? 'You\'ve asked the others to teach this one.' : esc(firstName(nameOfP(r.tutor))) + ' can\'t make this one. Can you teach it?') + '</strong></p>' +
+        (mine ? act('unask', 'Never mind, I\'ll do it') : act('take', 'I\'ll teach this one', true, me.id)) + '</div>';
+      if (swap !== id) return line;
+      var may = mine || usual || me.role === 'admin', others = staffList().filter(function (p) { return p.id !== r.tutor; });
+      return line + '<div class="cover-box"><p class="portal-small">For this lesson only. The time, price and Meet link stay the same, and the student is told who\'s teaching.</p><div class="intro-actions">' +
+        (!mine && !asked ? act('take', 'I\'ll teach this one', true, me.id) : '') +
+        (may && !asked ? act('ask', 'Ask the other tutors') : '') +
+        (r.tutor !== r.l.tutor_id && may && !usual ? act('give', 'Back to ' + esc(firstName(nameOfP(r.l.tutor_id))), false, r.l.tutor_id) : '') + '</div>' +
+        (may ? '<div class="cover-give"><label class="visually-hidden" for="cover-to">Give it to</label><select id="cover-to"><option value="">Give it to…</option>' + others.map(function (p) {
+          return '<option value="' + esc(p.id) + '">' + (p.id === me.id ? 'Me' : esc(p.full_name || p.email)) + '</option>'; }).join('') + '</select>' + act('pick', 'Save', false) + '</div>' : '') +
+        '<p class="form-status" role="status" aria-live="polite"></p></div>';
+    }
+    function coverDo(b) {
+      var parts = b.dataset.slot.split('|'), kind = b.dataset.coverDo, tutor = b.dataset.tutor || null;
+      var l = by(D.lessons, 'id', parts[0])[0], row = b.closest('.lesson-row');
+      if (kind === 'pick') { tutor = row.querySelector('#cover-to').value; if (!tutor) return say(row.querySelector('.cover-box'), 'Choose a tutor first.', 'error'); }
+      if (tutor) {
+        var s = toMins(l.start_time), clash = coming(active(), 60).some(function (r) { return r.key === parts[1] && r.l.id !== l.id && r.tutor === tutor && !r.cancel && r.start < s + l.minutes && s < r.start + r.l.minutes; });
+        if (clash && !confirm((tutor === me.id ? 'You already have' : firstName(nameOfP(tutor)) + ' already has') + ' a lesson at that time. Change it anyway?')) return;
+        if (!clash && kind === 'take' && l.tutor_id !== me.id && !confirm('Teach ' + firstName(nameOfP(l.student_id)) + ' on ' + dayLabel(parts[1]) + '? The student and their tutor are told.')) return;
+      }
+      b.disabled = true;
+      client.rpc('cover_lesson', { p_lesson: parts[0], p_date: parts[1], p_tutor: tutor, p_ask: kind === 'ask' }).then(check)
+        .then(function () { swap = null; return refresh(); }).catch(function (err) { b.disabled = false; alert(friendly(err)); });
+    }
+
     function comingHtml() {
-      var list = active().filter(function (l) { return who === 'all' || l.tutor_id === me.id; });
-      var rows = coming(list);
+      // My lessons, ones I'm covering, and ones another tutor needs someone for
+      var rows = coming(active(), 14).filter(function (r) {
+        if (who === 'mine' && r.l.tutor_id !== me.id && r.tutor !== me.id && !(r.cover && r.cover.asked)) return false;
+        return r.key < addDays(ukNow().key, 7) || (r.cover && !r.cancel);
+      });
       return '<div class="lessons-head"><h2 class="portal-section-title">Next 7 days</h2>' +
         '<div class="seg" role="tablist" aria-label="Whose lessons">' + [['mine', 'Mine'], ['all', 'Everyone\'s']].map(function (t) {
           return '<button type="button" role="tab" data-who="' + t[0] + '" aria-selected="' + (who === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>' +
@@ -2084,11 +2122,13 @@
           var l = r.l;
           var right = r.cancel ? '<span class="chip-status">Cancelled</span>'
             : '<div class="lesson-row-acts">' + joinHtml(l) + (r.live ? '' : '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(l.id) + '" data-date="' + r.key +
-              '" data-starts="' + esc(Pay.ukMoment(r.key, r.start)) + '">Cancel</button>') + '</div>';
+              '" data-starts="' + esc(Pay.ukMoment(r.key, r.start)) + '">Cancel</button>') +
+              (staffList().length > 1 ? '<button type="button" class="text-button" data-swap="' + esc(l.id + '|' + r.key) + '" aria-expanded="' + (swap === l.id + '|' + r.key) + '">Change tutor</button>' : '') + '</div>';
           return '<li class="lesson-row' + (r.live ? ' is-live' : '') + (r.cancel ? ' is-cancelled' : '') + '"><div class="lesson-when"><strong>' + (r.live ? 'Now' : esc(dayLabel(r.key, true))) + '</strong><span>' +
             esc(clock(r.start)) + ' to ' + esc(clock(r.start + l.minutes)) + '</span></div>' +
             '<div class="lesson-who"><strong>' + esc(nameOfP(l.student_id)) + '</strong><span class="portal-muted portal-small">' + esc(l.subject || 'Maths') +
-            (who === 'all' ? ' &middot; ' + esc(nameOfP(l.tutor_id)) : '') + '</span></div>' + right + '</li>';
+            (r.tutor !== l.tutor_id ? ' &middot; ' + (r.tutor === me.id ? 'you\'re covering for ' + esc(firstName(nameOfP(l.tutor_id))) : esc(firstName(nameOfP(r.tutor))) + ' is covering') : who === 'all' ? ' &middot; ' + esc(nameOfP(l.tutor_id)) : '') + '</span></div>' + right +
+            (r.cancel ? '' : coverHtml(r)) + '</li>';
         }).join('') + '</ul>' : '<p class="empty">' + (who === 'mine' ? 'No lessons of yours in the next 7 days.' : 'No lessons in the next 7 days.') + '</p>');
     }
 
@@ -2181,6 +2221,10 @@
       if (!root || !root.contains(e.target)) return;
       var w = e.target.closest('[data-who]');
       if (w) { who = w.dataset.who; root.querySelector('[data-coming]').innerHTML = comingHtml(); return; }
+      var sw = e.target.closest('[data-swap]');
+      if (sw) { swap = swap === sw.dataset.swap ? null : sw.dataset.swap; root.querySelector('[data-coming]').innerHTML = comingHtml(); return; }
+      var cd = e.target.closest('[data-cover-do]');
+      if (cd) { coverDo(cd); return; }
       var mb = e.target.closest('[data-meet]');
       if (mb) {
         var action = mb.dataset.meet;
@@ -2795,7 +2839,7 @@
       }
     });
 
-    return { render: render, renderBookings: renderBookings, upcoming: upcoming, waNumber: waNumber };
+    return { render: render, renderBookings: renderBookings, upcoming: upcoming, waNumber: waNumber, acctCall: acctCall };
   })();
 
   // --- Templates (tutors) ---------------------------------------------------------------------------
@@ -2915,6 +2959,8 @@
         '<div class="field-row"><div class="field"><label for="tf-title">Name</label><input id="tf-title" name="title" maxlength="120" value="' + esc(t.title) + '"></div>' +
         '<div class="field"><label for="tf-section">Section</label><input id="tf-section" name="section" maxlength="60" list="tf-sections" value="' + esc(t.section) + '">' +
         '<datalist id="tf-sections">' + sections().map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist></div></div>' +
+        '<div class="field"><label for="tf-audience">Who it\'s to</label><select id="tf-audience" name="audience">' + [['parent', 'A parent'], ['student', 'A student'], ['tutor', 'A tutor']].map(function (o) {
+          return '<option value="' + o[0] + '"' + (t.audience === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
         '<div class="field"><label for="tf-hint">When to use it</label><input id="tf-hint" name="hint" maxlength="500" value="' + esc(t.hint) + '"></div>' +
         '<div class="field"><label for="tf-subject">Email subject</label><input id="tf-subject" name="subject" maxlength="200" value="' + esc(t.subject) + '"></div>' +
         '<div class="field"><label for="tf-body">Message</label><textarea id="tf-body" class="tpl-body" name="body" maxlength="5000" rows="14">' + esc(t.body) + '</textarea></div>' +
@@ -2987,7 +3033,7 @@
       var form = e.target;
       if (!form.dataset || form.dataset.tplForm === undefined) return;
       e.preventDefault();
-      var id = form.dataset.tplForm, row = { updated_at: new Date().toISOString(), ready: form.elements.ready.checked };
+      var id = form.dataset.tplForm, row = { updated_at: new Date().toISOString(), ready: form.elements.ready.checked, audience: form.elements.audience.value };
       ['title', 'section', 'hint', 'subject'].forEach(function (k) { row[k] = form.elements[k].value.trim(); });
       row.body = form.elements.body.value.trim();
       if (!row.title || !row.section || !row.body) return say(form, 'Add a name, a section and the message.', 'error');
@@ -3024,7 +3070,7 @@
         var num = t.audience === 'parent' ? Intros.waNumber((booking() || {}).phone) : '';
         window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(x.body), '_blank', 'noopener');
       } else {
-        var p = student && profileOf(student), to = t.audience === 'parent' && p ? p.parent_email || '' : '';
+        var p = student && profileOf(student), to = !p ? '' : t.audience === 'parent' ? p.parent_email || '' : t.audience === 'student' ? p.email : '';
         location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(x.subject) + '&body=' + encodeURIComponent(x.body.replace(/\n/g, '\r\n'));
       }
     });
@@ -3239,6 +3285,31 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('.student-message');
     if (b) { Threads.open = b.dataset.student; openTab('messages'); }
+  });
+
+  // Add a student who didn't book through the website: makes their login and fills in their card
+  var PRICE = { 'KS3 Maths': 25, 'GCSE Maths': 25, 'GCSE Further Maths': 25, 'A-level Maths': 30, 'A-level Further Maths': 35 };
+  function setUpAddStudent() {
+    $('add-tutor').innerHTML = staffList().map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === me.id ? ' selected' : '') + '>' + esc(p.full_name || p.email) + '</option>'; }).join('');
+  }
+  $('add-student').addEventListener('toggle', function () { if (this.open && D && staff && !$('add-tutor').options.length) setUpAddStudent(); });
+  $('add-subject').addEventListener('change', function () { $('add-price').value = PRICE[this.value] || ''; });
+  $('add-student-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var form = this, price = $('add-price').value.trim();
+    if (!$('add-name').value.trim() || !$('add-login').value.trim() || !$('add-subject').value) return say(form, 'Add their name, a login email and what they\'re studying.', 'error');
+    if (price && !(+price >= 0 && +price <= 1000)) return say(form, 'The price should be a number of pounds, like 25.', 'error');
+    busy(form, true); say(form, 'Setting it up…');
+    Intros.acctCall({ action: 'add', name: $('add-name').value.trim(), login_email: $('add-login').value.trim(), subject: $('add-subject').value, year_group: $('add-year').value.trim(),
+      exam_board: $('add-board').value, tutor_id: $('add-tutor').value, pence: price ? Math.round(+price * 100) : null,
+      parent_name: $('add-pname').value.trim(), parent_email: $('add-pemail').value.trim(), notes: $('add-notes').value.trim() }).then(function (r) {
+      var name = $('add-name').value.trim();
+      form.reset(); setUpAddStudent(); busy(form, false); say(form, '');
+      $('add-done').innerHTML = '<div class="acct-ready"><p><strong>' + esc(name) + '\'s account is ready.</strong></p><p><span class="portal-muted portal-small">Login email</span> <strong>' + esc(r.email) + '</strong></p>' +
+        '<p><span class="portal-muted portal-small">Password</span> <strong class="acct-pw">' + esc(r.password) + '</strong></p>' +
+        '<p class="portal-muted portal-small">Write this down now: it isn\'t shown again. Nothing has been emailed. Send it with your welcome message, then add their weekly lesson in Lessons.</p></div>';
+      return refresh();
+    }).catch(function (err) { busy(form, false); say(form, err.message, 'error'); });
   });
 
   $('staff-students').addEventListener('click', function (e) {

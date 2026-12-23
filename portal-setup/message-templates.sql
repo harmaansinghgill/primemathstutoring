@@ -11,7 +11,7 @@ create table if not exists public.message_templates (
   slug text unique,                         -- set on the ones we loaded, so loading again never doubles them up
   section text not null check (char_length(section) between 1 and 60),
   title text not null check (char_length(title) between 1 and 120),
-  audience text not null default 'parent' check (audience in ('parent', 'tutor')),
+  audience text not null default 'parent' check (audience in ('parent', 'student', 'tutor')),
   hint text not null default '' check (char_length(hint) <= 500),      -- when to use it
   subject text not null default '' check (char_length(subject) <= 200), -- for email
   body text not null check (char_length(body) between 1 and 5000),

@@ -67,6 +67,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `meet-open.sql` | Part 15: Meet links that let people straight in, whichever account they're signed in to |
 | `meet-hosts.sql` | Part 16: tutors host their own calls on their own Google account |
 | `message-templates.sql` | Part 17: the messages in the tutors' Templates tab |
+| `lesson-cover.sql` | Part 18: another tutor taking one lesson |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -267,6 +268,18 @@ can see it. **Shared with students** is what students can see.
   share it. A tutor can always share files they added themselves.
 - **Add a file to the library** is at the bottom. Tutors can remove files they added; admins can remove any.
 
+## Another tutor taking one lesson
+
+In **Lessons**, **Next 7 days**, press **Change tutor** on a lesson. It only changes that one date.
+
+- **I'll teach this one**: any tutor can take any lesson. The student and their usual tutor are told.
+- **Ask the other tutors**: the lesson shows for everyone with an **I'll teach this one** button until someone takes it.
+- **Give it to**: the lesson's own tutor, or an admin, can pass it straight to someone.
+
+The time, price and Meet link stay the same. The covering tutor is asked if it happened, and it counts as their hours. Google
+still sees the usual account as the call's host, so students should be signed in to a Google account to go straight in.
+To change a student's tutor for good, use **Change** on their weekly lesson, and **Tutor** on their card in Students.
+
 ## Message templates
 
 The **Templates** tab has a ready-written message for most things a tutor sends: after an intro call, payments, cancellations,
@@ -294,12 +307,8 @@ statements, hours, progress, reviews and the tricky ones.
 Then add their weekly lesson in the **Lessons** tab. The function uses Supabase's admin key, which Supabase gives
 to Edge Functions itself; it never leaves Supabase.
 
-**By hand:**
-
-1. **Authentication**, then **Users**, then **Add user**, then **Create new user**: their email, a temporary password, and tick **Auto Confirm User**.
-2. In the tutor area, open **Students** and refresh. Add their name, subjects and tutor, and a parent's email if they'd like updates. Then save.
-3. Set their **Price per hour** on the same card.
-4. Give them the temporary password. They can change it in **Settings** once they've logged in.
+**If they didn't book on the website:** in **Students**, open **Add a student**. It makes the login, fills in their card and shows
+a temporary password once. Then add their weekly lesson.
 
 To add another tutor, create their account the same way, then change their role to **Tutor** in the Students tab. They then set their hours in the **Intro calls** tab and tick **Take intro calls** when they're ready for bookings.
 

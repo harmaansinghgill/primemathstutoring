@@ -262,15 +262,32 @@
       <div class="app-panel" id="t-messages" hidden></div>
 
       <div class="app-panel" id="t-students" hidden>
-        <details class="portal-note">
-          <summary><h2>Adding a new student</h2></summary>
-          <p><strong>Quickest:</strong> on their intro call (Intro calls tab), press <strong>Set up their account</strong>. Their card is filled in from the booking and you get a password to send them. Otherwise:</p>
-          <ol>
-            <li>In Supabase, open <strong>Authentication</strong>, then <strong>Users</strong>, then <strong>Add user</strong>, then <strong>Create new user</strong>.</li>
-            <li>Enter their email and a temporary password, tick <strong>Auto Confirm User</strong>, and create them.</li>
-            <li>Refresh this page. They'll appear below: add their name, subjects, tutor and parent details, then save.</li>
-            <li>Give them the temporary password. They can change it in Settings once they've logged in.</li>
-          </ol>
+        <details class="portal-note" id="add-student">
+          <summary><h2>Add a student</h2></summary>
+          <p>If they booked an intro call on the website, use <strong>Set up their account</strong> on the call instead (Intro calls tab), as it fills all this in for you. Otherwise:</p>
+          <form class="form" id="add-student-form" novalidate>
+            <div class="field-row">
+              <div class="field"><label for="add-name">Student's name</label><input id="add-name" autocomplete="off" maxlength="120"></div>
+              <div class="field"><label for="add-login">Login email</label><input id="add-login" type="email" autocomplete="off" placeholder="The student's or the parent's"></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="add-subject">Studying</label><select id="add-subject"><option value="">Choose&hellip;</option><option>KS3 Maths</option><option>GCSE Maths</option><option>GCSE Further Maths</option><option>A-level Maths</option><option>A-level Further Maths</option></select></div>
+              <div class="field"><label for="add-board">Exam board</label><select id="add-board"><option value="">Not sure yet</option><option>Edexcel</option><option>AQA</option><option>OCR</option><option>OCR MEI</option></select></div>
+            </div>
+            <div class="field-row">
+              <div class="field"><label for="add-year">Year group</label><input id="add-year" maxlength="40" placeholder="e.g. Year 12"></div>
+              <div class="field"><label for="add-price">Price per hour (&pound;)</label><input id="add-price" type="number" inputmode="decimal" min="0" max="1000" step="0.5"></div>
+            </div>
+            <div class="field"><label for="add-tutor">Tutor</label><select id="add-tutor"></select></div>
+            <div class="field-row">
+              <div class="field"><label for="add-pname">Parent or guardian <span class="optional">Optional</span></label><input id="add-pname" autocomplete="off" maxlength="120"></div>
+              <div class="field"><label for="add-pemail">Their email <span class="optional">Optional</span></label><input id="add-pemail" type="email" autocomplete="off"></div>
+            </div>
+            <div class="field"><label for="add-notes">Notes for tutors <span class="optional">Optional</span></label><textarea id="add-notes" rows="3" maxlength="1000" placeholder="e.g. Target grade, what they find hard"></textarea></div>
+            <button class="btn btn-small" type="submit">Create account</button>
+            <p class="form-status" role="status" aria-live="polite"></p>
+          </form>
+          <div id="add-done"></div>
         </details>
         <div id="staff-students" class="stack"></div>
       </div>

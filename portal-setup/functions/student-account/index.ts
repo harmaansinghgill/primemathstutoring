@@ -4,6 +4,8 @@
 //   POST {action:"create", booking_id, login_email, parent_name?, parent_email?}
 //        makes the login (no email is sent), fills in the student's card from the booking, links it,
 //        and returns a temporary password to give the family
+//   POST {action:"add", name, login_email, subject, year_group?, exam_board?, tutor_id?, pence?, parent_name?, parent_email?, notes?}
+//        the same, for a student who didn't book an intro call on the website
 //   POST {action:"password", student_id}   a new temporary password for a student
 //   POST {action:"remove", booking_id}     deletes the account made from a booking, if it hasn't been
 //                                         used yet (no lessons, homework, messages or payments)
@@ -83,6 +85,34 @@ async function create(me: { id: string }, body: Record<string, unknown>) {
     const [p] = await sql`select id from public.profiles where id = ${b.student_id}`;
     if (p) throw new Refuse('This family already has an account.');
   }
+  return await make(me, body, {
+    name: String(b.student_name || ''), subject: b.subject, tutor: b.tutor_id, pence: null,
+    note: ['From the intro booking: ' + [b.year_group, b.subject, b.exam_board && b.exam_board !== 'Not sure' ? b.exam_board : ''].filter(Boolean).join(', ') + '.',
+      b.grades ? 'Grades: ' + b.grades + '.' : '', b.notes ? 'The family said: ' + b.notes : '', b.tutor_notes ? 'Notes from the call: ' + b.tutor_notes : ''],
+    after: (id) => sql`update public.intro_bookings set student_id = ${id}, updated_at = now() where id = ${bookingId}`,
+  });
+}
+
+// A student who didn't come through the booking page.
+async function add(me: { id: string }, body: Record<string, unknown>) {
+  const text = (k: string, max: number) => String(body[k] || '').trim().slice(0, max);
+  if (!text('name', 120)) throw new Refuse('Add the student\'s name.');
+  if (!text('subject', 60)) throw new Refuse('Choose what they\'re studying.');
+  const tutor = text('tutor_id', 40);
+  if (tutor) {
+    const [t] = UUID.test(tutor) ? await sql`select id from public.profiles where id = ${tutor} and role in ('tutor', 'admin')` : [];
+    if (!t) throw new Refuse('Choose a tutor.');
+  }
+  const pence = body.pence == null || body.pence === '' ? null : Number(body.pence);
+  if (pence !== null && !(Number.isInteger(pence) && pence >= 0 && pence <= 100000)) throw new Refuse('The price should be a number of pounds, like 25.');
+  return await make(me, body, {
+    name: text('name', 120), subject: text('subject', 60), tutor: tutor || null, pence,
+    note: [[text('year_group', 40), text('subject', 60), text('exam_board', 40)].filter(Boolean).join(', ') + '.', text('notes', 1000)],
+  });
+}
+
+type New = { name: string; subject: string; tutor: string | null; pence: number | null; note: string[]; after?: (id: string) => Promise<unknown> };
+async function make(me: { id: string }, body: Record<string, unknown>, n: New) {
   const email = String(body.login_email || '').trim().toLowerCase();
   if (!EMAIL.test(email)) throw new Refuse('Check the login email.');
   const [taken] = await sql`select id from auth.users where lower(email) = ${email}`;
@@ -90,23 +120,20 @@ async function create(me: { id: string }, body: Record<string, unknown>) {
   const parentEmail = String(body.parent_email || '').trim().toLowerCase();
   if (parentEmail && !EMAIL.test(parentEmail)) throw new Refuse('Check the parent\'s email.');
   const parentName = String(body.parent_name || '').trim().slice(0, 120);
-  const name = String(b.student_name || '').trim().slice(0, 120);
+  const name = n.name.trim().slice(0, 120);
 
   const password = tempPassword();
   const user = await admin('POST', 'users', { email, password, email_confirm: true, user_metadata: { full_name: name } });
   const id = user.id || user.user?.id;
   if (!id) throw new Error('Supabase didn\'t return the new account.');
   try {
-    const s = fromSubject(b.subject);
+    const s = fromSubject(n.subject);
     await sql`update public.profiles set full_name = ${name}, role = 'student', subjects = ${s.subjects},
-      tutor_id = ${b.tutor_id}, hourly_rate_pence = ${s.pence}, parent_name = ${parentName}, parent_email = ${parentEmail},
+      tutor_id = ${n.tutor}, hourly_rate_pence = ${n.pence ?? s.pence}, parent_name = ${parentName}, parent_email = ${parentEmail},
       parent_updates = ${!!parentEmail} where id = ${id}`;
-    const note = ['From the intro booking: ' + [b.year_group, b.subject, b.exam_board && b.exam_board !== 'Not sure' ? b.exam_board : ''].filter(Boolean).join(', ') + '.',
-      b.grades ? 'Grades: ' + b.grades + '.' : '', b.notes ? 'The family said: ' + b.notes : '', b.tutor_notes ? 'Notes from the call: ' + b.tutor_notes : '']
-      .filter(Boolean).join('\n');
-    await sql`insert into public.tutor_notes (student_id, notes, updated_by) values (${id}, ${note}, ${me.id})
+    await sql`insert into public.tutor_notes (student_id, notes, updated_by) values (${id}, ${n.note.filter(Boolean).join('\n')}, ${me.id})
       on conflict (student_id) do nothing`;
-    await sql`update public.intro_bookings set student_id = ${id}, updated_at = now() where id = ${bookingId}`;
+    if (n.after) await n.after(id);
   } catch (e) {
     await admin('DELETE', 'users/' + id).catch(() => {});
     throw e;
@@ -155,6 +182,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || '');
     if (action === 'create') return json(await create(me, body));
+    if (action === 'add') return json(await add(me, body));
     if (action === 'password') return json(await newPassword(body));
     if (action === 'remove') return json(await remove(body));
     return json({ error: 'Unknown action' }, 400);
