@@ -1414,13 +1414,14 @@
         (s.cancel_note ? ' &middot; &ldquo;' + esc(s.cancel_note) + '&rdquo;' : '');
     }
     function pendingCancel(s) { return s.status === 'to_check' && !!s.cancelled_at; }
-    function showsAmount(s) { return s.status !== 'cancelled' && !pendingCancel(s); }
+    function showsAmount(s) { return s.status !== 'cancelled' && s.charge_status !== 'free' && !pendingCancel(s); }
 
     // What a lesson's line says, for families (forStaff adds the detail tutors need)
     function statusOf(s, forStaff) {
       if (pendingCancel(s)) return forStaff ? ['Cancelled: decide whether to charge', 'is-due'] : ['You cancelled. Your tutor will confirm.', ''];
       if (s.status === 'to_check') return forStaff ? ['To confirm', 'is-due'] : ['Waiting for your tutor to confirm', ''];
       if (s.status === 'cancelled') return [s.cancelled_at ? 'Cancelled, not charged' : 'Didn\'t happen, not charged', ''];
+      if (s.charge_status === 'free') return [s.status === 'happened' ? 'Free lesson' : 'Free lesson, cancelled', 'is-marked'];
       var late = s.status === 'late_cancel' ? 'Late cancellation: ' : '';
       if (s.charge_status === 'paid') return [late + 'paid', 'is-marked'];
       if (s.charge_status === 'processing') return [late + 'Direct Debit going through', 'is-handed-in'];
@@ -1817,6 +1818,8 @@
         '<div class="field"><label for="lf-tutor-' + key + '">Tutor</label><select id="lf-tutor-' + key + '" name="tutor">' +
           tutors.map(function (t) { return opt(t.id, t.full_name || t.email, l ? l.tutor_id === t.id : t.id === me.id); }).join('') + '</select></div></div>' +
         '<div class="field"><label for="lf-from-' + key + '">First lesson on or after</label><input id="lf-from-' + key + '" name="from" type="date" required min="' + (l ? '' : now.key) + '" value="' + esc(l ? l.starts_on : now.key) + '"></div>' +
+        '<label class="toggle"><input type="checkbox" name="free"' + (l && l.free_until ? ' checked' : '') + '><span><strong>First lesson is free</strong>' +
+          '<span class="portal-muted portal-small">' + (l && l.free_until ? 'Free up to ' + esc(formatDate(l.free_until)) + '. ' : '') + 'For a trial lesson. It shows as free and is never charged.</span></span></label>' +
         '<div class="lesson-form-actions"><button class="btn btn-small" type="submit">' + (l ? 'Save changes' : 'Add weekly lesson') + '</button>' +
           (l ? '<button type="button" class="text-button" data-cancel-edit>Cancel</button>' : '') + '</div>' +
         '<p class="portal-muted portal-small">' + (l ? 'Everyone gets an updated invitation. The Meet link stays the same.' : 'The student' + ' (and their parent, if you\'ve added one) get a weekly calendar invitation with the Meet link.') + '</p>' +
@@ -1920,6 +1923,15 @@
       var row = { subject: f.subject.value, weekday: +f.day.value, start_time: f.time.value, minutes: +f.minutes.value, tutor_id: f.tutor.value, starts_on: f.from.value };
       if (!id && !f.student.value) return say(form, 'Choose a student.', 'error');
       if (!row.start_time || !row.starts_on) return say(form, 'Add a time and a first date.', 'error');
+      // "First lesson is free": everything up to the first lesson date is free. Keep an earlier choice as it was.
+      var old = id ? by(D.lessons || [], 'id', id)[0] : null;
+      if (!f.free.checked) row.free_until = null;
+      else if (old && old.free_until) row.free_until = old.free_until;
+      else {
+        var fd = new Date(row.starts_on + 'T12:00:00Z');
+        while (fd.getUTCDay() !== row.weekday) fd.setUTCDate(fd.getUTCDate() + 1);
+        row.free_until = fd.toISOString().slice(0, 10);
+      }
       var clash = active().some(function (l) {
         return l.id !== id && l.tutor_id === row.tutor_id && l.weekday === row.weekday &&
           toMins(l.start_time) < toMins(row.start_time) + row.minutes && toMins(row.start_time) < toMins(l.start_time) + l.minutes;
