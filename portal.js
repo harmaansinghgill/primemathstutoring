@@ -2019,11 +2019,35 @@
       return out.sort(function (a, b) { return a.key === b.key ? a.start - b.start : a.key < b.key ? -1 : 1; });
     }
     function joinHtml(l, big) {
-      if (l.meet_link) return '<a class="btn ' + (big ? '' : 'btn-small ') + 'btn-join" href="' + esc(l.meet_link) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
+      if (l.meet_link) return '<a class="btn ' + (big ? '' : 'btn-small ') + 'btn-join" href="' + esc(hostLink(l)) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
       if (l.sync_error) return '<span class="lesson-flag is-error" title="' + esc(l.sync_error) + '">Meet link failed. It will try again.</span>';
       return '<span class="lesson-flag">' + (D.meet && D.meet.connected ? 'Meet link on its way' : 'No Meet link yet') + '</span>';
     }
 
+    // If you're the host, open the call on the Google account that owns it, so you can let people in
+    function hostLink(l) {
+      var m = D.meet || {}, mine = (m.hosts || {})[me.id];
+      var email = l.google_owner ? (l.google_owner === me.id && mine ? mine.email : '') : (m.by === me.id ? m.email : '');
+      return l.meet_link + (email ? '?authuser=' + encodeURIComponent(email) : '');
+    }
+    // Tutors host their own calls once they connect their Google account. (The main account's owner is already the host.)
+    function myGoogleHtml() {
+      var m = D.meet || {}, mine = (m.hosts || {})[me.id];
+      if (!m.connected || (m.by === me.id && !mine)) return '';
+      var button = function (text) { return '<div class="google-actions"><button type="button" class="btn btn-small" data-meet="connect-mine">' + text + '</button></div>'; };
+      var card = function (kind, title, text, act) { return '<div class="google-card' + kind + '"><div><p class="google-title">' + title + '</p><p class="portal-muted portal-small">' + text + '</p></div>' + (act || '') + '</div>'; };
+      if (!mine) return card('', 'Host your own lessons', 'Connect your Google account and you\'re the host of your lessons and intro calls: you go straight in, and you can let students in. ' +
+        'Lessons you already have get a new Meet link, and Google emails those students a new invitation.', button('Connect my Google'));
+      if (mine.error) return card(' is-error', 'Your Google account needs reconnecting', 'Your links still work, but changes to your lessons won\'t reach Google until you reconnect.', button('Reconnect my Google'));
+      if (!mine.can_open) return card(' is-on', 'You\'re the host of your lessons', 'They\'re on ' + esc(mine.email) + '. Google didn\'t get the Meet permission, so more people will have to ask to join. Connect again and tick every box to change that.', button('Connect again'));
+      return card(' is-on', 'You\'re the host of your lessons', 'They\'re on ' + esc(mine.email) + '. Use the Join button here, so Google knows you\'re the host. If someone asks to join, press Admit.' + (mine.open_error ? ' ' + esc(mine.open_error) : ''));
+    }
+    // For admins: tutors whose calls are still on the main account
+    function notHosting(admin) {
+      var m = D.meet || {};
+      var names = admin ? staffList().filter(function (p) { return p.id !== m.by && !(m.hosts || {})[p.id]; }).map(function (p) { return esc(firstName(p.full_name || p.email)); }) : [];
+      return names.length ? '<p class="portal-muted portal-small">Not hosting their own lessons yet: ' + names.join(', ') + '. They can press "Connect my Google" in their Lessons tab.</p>' : '';
+    }
     // Whether people with the link go straight in, or wait for the Google account that owns the meeting to admit them
     function openLine(m, admin) {
       var p = function (text, bad) { return '<p class="' + (bad ? 'form-status is-error' : 'portal-muted portal-small') + '">' + text + '</p>'; };
@@ -2036,7 +2060,7 @@
       var msg = flash ? '<p class="form-status is-' + (flash[1] || 'success') + '">' + esc(flash[0]) + '</p>' : '';
       if (m.connected && !m.error) {
         return '<div class="google-card is-on"><div><p class="google-title">Google Meet is connected</p>' +
-          '<p class="portal-muted portal-small">Lessons and intro calls go on ' + esc(m.email || 'the connected Google account') + '\'s calendar, each with its own Meet link. Google emails the invitations.</p>' + openLine(m, admin) + msg + '</div>' +
+          '<p class="portal-muted portal-small">Lessons and intro calls go on ' + esc(m.email || 'the connected Google account') + '\'s calendar, each with its own Meet link. Google emails the invitations.</p>' + openLine(m, admin) + notHosting(admin) + msg + '</div>' +
           '<div class="google-actions">' + (admin && !m.can_open ? '<button type="button" class="btn btn-small" data-meet="connect">Let everyone straight in</button>' : '') + '<button type="button" class="btn btn-small btn-ghost" data-meet="sync">Check for changes now</button>' +
           (admin ? '<button type="button" class="text-button" data-meet="disconnect">Disconnect</button>' : '') + '</div></div>';
       }
@@ -2115,7 +2139,7 @@
 
     function render(r) {
       root = r;
-      root.innerHTML = googleHtml() + Pay.registerHtml(who) + '<div class="lessons-layout">' +
+      root.innerHTML = googleHtml() + myGoogleHtml() + Pay.registerHtml(who) + '<div class="lessons-layout">' +
         '<section class="lessons-coming" data-coming>' + comingHtml() + '</section>' +
         '<section class="lessons-all"><div data-all>' + allHtml() + '</div>' +
         '<details class="recent" data-keep="lessons-add"' + (active().length ? '' : ' open') + '><summary><h2 class="portal-section-title">Add a weekly lesson</h2></summary>' +
@@ -2125,6 +2149,8 @@
 
     function setFlash(result) {
       var m = { connected: ['Google is connected. Meet links will be added within a couple of minutes.', 'success'],
+        mine: ['Your Google account is connected. Your lessons move to it within a couple of minutes, with you as the host.', 'success'],
+        'mine-noopen': ['Your Google account is connected, but Google didn\'t get the Meet permission. Press "Connect again" and tick every box.', 'error'],
         noopen: ['Google is connected, but people may still have to be let in. Press "Let everyone straight in" and tick the Google Meet box when Google asks.', 'error'],
         cancelled: ['Google wasn\'t connected: the sign-in was cancelled.', 'error'],
         norefresh: ['Google didn\'t give lasting access. Try again, and tick the calendar box when Google asks.', 'error'],
@@ -2157,7 +2183,7 @@
         if (action === 'disconnect' && !confirm('Disconnect Google? New lessons and intro calls won\'t get Meet links until it\'s connected again. Existing links keep working.')) return;
         mb.disabled = true;
         meetCall(action).then(function (data) {
-          if (action === 'connect') { location.href = data.url; return; }
+          if (action === 'connect' || action === 'connect-mine') { location.href = data.url; return; }
           flash = action === 'sync' ? [data && data.errors && data.errors.length ? 'Some updates failed: ' + data.errors[0] : 'Up to date.', data && data.errors && data.errors.length ? 'error' : 'success'] : ['Google disconnected.', 'success'];
           return reloadMeet().then(function () { render(root); });
         }).catch(function (err) { mb.disabled = false; flash = [err.message, 'error']; render(root); });
@@ -2210,7 +2236,7 @@
         .catch(function (err) { say(form, friendly(err), 'error'); });
     });
 
-    return { render: render, setFlash: setFlash, coming: coming, clock: clock, dayLabel: dayLabel, toMins: toMins };
+    return { render: render, setFlash: setFlash, hostLink: hostLink, coming: coming, clock: clock, dayLabel: dayLabel, toMins: toMins };
   })();
 
   // --- Intro calls (tutors) ---------------------------------------------------------------------------
@@ -2529,7 +2555,7 @@
         (b.status === 'booked' && !past && profileOf(b.tutor_id) ? ownerHtml(b) : '') +
         (b.notes ? '<p class="intro-notes"><strong>From the family:</strong> ' + multiline(b.notes) + '</p>' : '') +
         (b.status === 'booked' && !past ? (b.meet_link
-          ? '<p><a class="btn btn-small" href="' + esc(b.meet_link) + '" target="_blank" rel="noopener">Open Google Meet</a></p>'
+          ? '<p><a class="btn btn-small" href="' + esc(Lessons.hostLink(b)) + '" target="_blank" rel="noopener">Open Google Meet</a></p>'
           : '<p class="portal-muted portal-small">No Google Meet link yet. Add your own link under "My intro settings" below, or email one to the family.</p>') : '') +
         (b.status === 'booked' && !past ? waHtml(b) : '') +
         '<form class="intro-notes-form" data-id="' + esc(b.id) + '"><label class="portal-small portal-muted" for="in-' + esc(b.id) + '">Your notes from the call (only tutors see these)</label>' +
