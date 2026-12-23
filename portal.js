@@ -2024,13 +2024,20 @@
       return '<span class="lesson-flag">' + (D.meet && D.meet.connected ? 'Meet link on its way' : 'No Meet link yet') + '</span>';
     }
 
+    // Whether people with the link go straight in, or wait for the Google account that owns the meeting to admit them
+    function openLine(m, admin) {
+      var p = function (text, bad) { return '<p class="' + (bad ? 'form-status is-error' : 'portal-muted portal-small') + '">' + text + '</p>'; };
+      if (!m.can_open) return p('Anyone not signed in to the address on the invitation has to wait to be let in. ' + (admin ? 'Connect Google once more to change that.' : 'An admin can change that here.'));
+      if (m.open_error) return p('Some Meet links couldn\'t be opened to everyone yet. It will try again. ' + esc(m.open_error), true);
+      return p(m.waiting ? 'Opening the Meet links, so anyone with the link goes straight in. This takes a couple of minutes.' : 'Anyone with a lesson\'s link goes straight in.');
+    }
     function googleHtml() {
       var m = D.meet || { connected: false }, admin = me.role === 'admin';
       var msg = flash ? '<p class="form-status is-' + (flash[1] || 'success') + '">' + esc(flash[0]) + '</p>' : '';
       if (m.connected && !m.error) {
         return '<div class="google-card is-on"><div><p class="google-title">Google Meet is connected</p>' +
-          '<p class="portal-muted portal-small">Lessons and intro calls go on ' + esc(m.email || 'the connected Google account') + '\'s calendar, each with its own Meet link. Google emails the invitations.</p>' + msg + '</div>' +
-          '<div class="google-actions"><button type="button" class="btn btn-small btn-ghost" data-meet="sync">Check for changes now</button>' +
+          '<p class="portal-muted portal-small">Lessons and intro calls go on ' + esc(m.email || 'the connected Google account') + '\'s calendar, each with its own Meet link. Google emails the invitations.</p>' + openLine(m, admin) + msg + '</div>' +
+          '<div class="google-actions">' + (admin && !m.can_open ? '<button type="button" class="btn btn-small" data-meet="connect">Let everyone straight in</button>' : '') + '<button type="button" class="btn btn-small btn-ghost" data-meet="sync">Check for changes now</button>' +
           (admin ? '<button type="button" class="text-button" data-meet="disconnect">Disconnect</button>' : '') + '</div></div>';
       }
       return '<div class="google-card' + (m.error ? ' is-error' : '') + '"><div><p class="google-title">' + (m.error ? 'Google Meet needs reconnecting' : 'Connect Google for automatic Meet links') + '</p>' +
@@ -2118,6 +2125,7 @@
 
     function setFlash(result) {
       var m = { connected: ['Google is connected. Meet links will be added within a couple of minutes.', 'success'],
+        noopen: ['Google is connected, but people may still have to be let in. Press "Let everyone straight in" and tick the Google Meet box when Google asks.', 'error'],
         cancelled: ['Google wasn\'t connected: the sign-in was cancelled.', 'error'],
         norefresh: ['Google didn\'t give lasting access. Try again, and tick the calendar box when Google asks.', 'error'],
         noscope: ['Google didn\'t give calendar access. Try again, and tick the box that lets Prime Maths Tutoring see and edit events.', 'error'],

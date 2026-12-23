@@ -64,6 +64,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `account-review.sql` | Part 12: on the 1st of each month, tells admins about any student account due for deletion (no lessons for 12 months), to match the privacy page |
 | `free-lessons.sql` | Part 13: free lessons. "First lesson is free" on a weekly lesson marks it free in the register, and it's never charged |
 | `tutor-library.sql` | Part 14: the tutor library. Slides, homework and lesson plans only tutors can see, shared with one student at a time |
+| `meet-open.sql` | Part 15: Meet links that let people straight in, whichever account they're signed in to |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -164,10 +165,10 @@ The connected Google account's calendar is the school calendar, so use the accou
 
 1. **Google Cloud project.** Go to console.cloud.google.com, signed in with that Google account. Create a project
    called `Prime Maths Tutoring`.
-2. **Turn on the Calendar API.** APIs and Services, Library, search "Google Calendar API", Enable.
+2. **Turn on two APIs.** APIs and Services, Library: search "Google Calendar API", Enable. Then "Google Meet REST API", Enable.
 3. **Consent screen.** Google Auth Platform (or OAuth consent screen): Get started. App name `Prime Maths Tutoring`,
    support email your own, audience **External**, contact email your own. Then under **Data access**, add the scope
-   `.../auth/calendar.events`. Under **Audience**, press **Publish app** so it's "In production". (In "Testing" mode
+   `.../auth/calendar.events` and `.../auth/meetings.space.settings`. Under **Audience**, press **Publish app** so it's "In production". (In "Testing" mode
    Google cuts the connection after 7 days.) You don't need Google's verification: only you sign in.
 4. **The keys.** Clients (or Credentials), Create client, type **Web application**, name `Supabase`. Under
    **Authorised redirect URIs** add exactly:
@@ -181,6 +182,10 @@ The connected Google account's calendar is the school calendar, so use the accou
 
 You're sent back to the Lessons tab with "Google Meet is connected". From then on the scheduler checks every two
 minutes, and **Check for changes now** does it straight away.
+
+**Who can join.** Every lesson and intro call is set to Google's "Open": anyone with the link goes straight in,
+even if the account that owns the meeting isn't there. So a tutor can use any Google account. Keep the links to the
+student area and the invitations. The Lessons tab says so if a link couldn't be opened, and it's tried again every ten minutes.
 
 If Google ever stops working (a password change can do it), the Lessons tab says "Google Meet needs reconnecting":
 press **Reconnect Google**.
