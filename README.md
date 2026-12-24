@@ -8,6 +8,7 @@ A website for Prime Maths Tutoring: a home page, a booking page, a contact page,
 | --- | --- |
 | `index.html` | The home page: almost all the text lives here |
 | `book.html` | The booking page. It isn't in the tabs; the "Book a free intro" buttons lead to it |
+| `student-area.html` | Shows families what the student area does. Its pictures, in `images/student-area/`, are taken from the real pages with a made-up student: run `node portal-setup/screenshots/take.js` again after changing how the student area looks |
 | `contact.html` | The contact page, with a "What's it about?" picker. Links like `/contact?topic=prices` open it with that topic already picked |
 | `robots.txt`, `sitemap.xml` | Tell search engines they're welcome and list every page |
 | `llms.txt` | A plain summary of the business for AI assistants such as ChatGPT and Claude. Update it if prices or details change |
