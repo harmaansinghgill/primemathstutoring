@@ -1592,6 +1592,9 @@
                 '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 Further Maths, £32.50 intensive.</p></div>' +
               '<div class="field"><label>Payments</label><p class="portal-static">' + (bill && bill.status === 'active' ? '&#10003; ' + esc(bill.method_label) : 'Not set up yet') + '</p>' +
                 '<button type="button" class="text-button" data-pay-link="' + id + '">' + (bill && bill.status === 'active' ? 'Get a link to change it' : 'Get a set-up link for the parent') + '</button><div class="pay-link-box"></div></div></div>' +
+              '<div class="field"><label for="free-' + id + '">Free lessons owed</label>' +
+                '<input id="free-' + id + '" class="rate-input free-input" type="number" inputmode="numeric" min="0" max="20" step="1" data-was="' + (p.free_lessons || 0) + '" value="' + (p.free_lessons || 0) + '">' +
+                '<p class="portal-muted portal-small">For recommending a friend, or to say sorry. The next lesson marked as happened uses one, and isn\'t charged.</p></div>' +
               '<label class="toggle"><input type="checkbox" class="parent-updates"' + (p.parent_updates ? ' checked' : '') + '><span><strong>Email them updates</strong><span class="portal-muted portal-small">New homework, reminders and marks. Never messages.</span></span></label>' +
               '<div class="field"><label for="notes-' + id + '">Tutor notes <span class="optional">Only tutors see these</span></label>' +
                 '<textarea id="notes-' + id + '" class="tutor-notes" data-keep="notes-' + id + '" rows="3" placeholder="e.g. Exam board, target grade, what they find hard">' + esc(note ? note.notes : '') + '</textarea>' +
@@ -1754,6 +1757,7 @@
       return '<div data-pay-banner>' + testBanner() + '</div>' +
         '<h2 class="portal-section-title">Paying for lessons</h2>' +
         '<div class="window"><div class="form pay-box">' + box +
+        (me.free_lessons ? '<p class="pay-free"><strong>You have ' + (me.free_lessons === 1 ? 'a free lesson' : me.free_lessons + ' free lessons') + '.</strong> ' + (me.free_lessons === 1 ? 'It\'s' : 'They\'re') + ' used automatically, starting with your next lesson.</p>' : '') +
         (rate ? '<p class="portal-muted portal-small">Your lessons are ' + money(rate) + ' an hour.</p>' : '') +
         '<p class="portal-muted portal-small">Can\'t make a lesson? Cancel it from &ldquo;Your next lesson&rdquo; on the Homework tab. With 24 hours\' notice or more it\'s free. With less, a late cancellation fee (' + feeRule() + ') may be charged, unless you\'re ill or it\'s an emergency.</p>' +
         '<p class="form-status" role="status" aria-live="polite"></p></div></div>' +
@@ -3364,9 +3368,15 @@
       update.parent_name = form.querySelector('.parent-name').value.trim();
       update.parent_email = email;
       update.parent_updates = form.querySelector('.parent-updates').checked && !!email;
-      var rate = form.querySelector('.rate-input').value.trim();
+      var rate = form.querySelector('.rate-input:not(.free-input)').value.trim();
       if (rate && !(+rate >= 0 && +rate <= 1000)) return say(form, 'The price per hour should be a number of pounds, like 25.', 'error');
       update.hourly_rate_pence = rate ? Math.round(+rate * 100) : null;
+      // Only when it was changed here: a lesson may have used one up since the page was opened
+      var free = form.querySelector('.free-input');
+      if (free.value.trim() !== free.dataset.was) {
+        if (!/^\d+$/.test(free.value.trim()) || +free.value > 20) return say(form, 'Free lessons owed should be a whole number from 0 to 20.', 'error');
+        update.free_lessons = +free.value;
+      }
     }
     var role = form.querySelector('.role-select');
     if (role) update.role = role.value;
