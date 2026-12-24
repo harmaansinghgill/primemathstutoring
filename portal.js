@@ -211,6 +211,8 @@
       client.from('business_settings').select('*'),
       staff ? client.from('message_templates').select('*').order('position', { ascending: true }).order('title', { ascending: true }) : Promise.resolve({ data: [] }),
       client.from('lesson_covers').select('*').gte('lesson_date', new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)),
+      fetchAll(function () { return client.from('exam_plans').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }); }),
+      fetchAll(function () { return client.from('paper_scores').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }).order('paper', { ascending: true }); }),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       var r = all[0];
@@ -238,6 +240,9 @@
       D.sessions = all[1][3].error ? [] : all[1][3].data;
       D.templates = all[1][5].error ? [] : all[1][5].data;
       D.covers = all[1][6].error ? [] : all[1][6].data;
+      D.plans = all[1][7].error || all[1][8].error ? null : all[1][7].data;   // null: the tracker isn't set up yet, so it stays hidden
+      D.papers = all[1][8].error ? [] : all[1][8].data;
+      $('tab-papers').hidden = !Papers.ready();
     });
   }
 
@@ -976,6 +981,8 @@
 
     payments: function (root) { root.innerHTML = Pay.studentHtml(); },
 
+    papers: function (root) { root.innerHTML = Papers.box(me.id); },
+
     resources: function (root) { Library.render(root, false); },
 
     settings: function (root) {
@@ -1601,7 +1608,8 @@
                 (note ? '<p class="portal-muted portal-small">Last changed ' + esc(formatWhen(note.updated_at)) + (note.updated_by ? ' by ' + esc(nameOf(note.updated_by)) : '') + '</p>' : '') + '</div>'
             : '') +
           role +
-          '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></div></form></details>';
+          '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></div></form>' +
+          (isStudent ? Papers.cardHtml(p.id) : '') + '</details>';
       }).join('') : '<p class="empty">' + (mineOnly ? 'No students of your own yet. Choose "Everyone" to see all students.' : 'No students yet. Follow the steps above to add your first one.') + '</p>');
     },
 
@@ -2322,6 +2330,222 @@
   // Booked intro calls, plus each tutor's own hours: a weekly pattern, and a week grid to close or add single slots.
   // Everything is in UK time, which is what families see on the booking page.
 
+  // ---- Past papers: tick them off, add the score, see what's left and how long until each exam ----
+  // Students have it as a tab. Tutors have the same thing on each student's card, and can fill it in for them.
+  // The papers and the exam dates come from papers.js.
+  var Papers = (function () {
+    var open = '';      // the paper being filled in: 'student|course|jun24-1'
+    var choosing = '';  // the exam being added or changed: 'student|' or 'student|course'
+    var shown = {};     // students whose papers a tutor has opened
+    function ready() { return !!(D && D.plans && window.PAPERS); }
+    function courses() { return window.PAPERS.courses; }
+    function courseOf(id) { return by(courses(), 'id', id)[0]; }
+    function title(c) { return c.name + ', ' + c.board; }
+    function boardName(c) { return c.board.split(' ')[0]; }
+    function plansOf(sid) {
+      return D.plans.filter(function (x) { return x.student_id === sid && courseOf(x.course); })
+        .sort(function (a, b) { return courses().indexOf(courseOf(a.course)) - courses().indexOf(courseOf(b.course)); });
+    }
+    function sittingName(s) { return (s.slice(5) === '11' ? 'November ' : 'Summer ') + s.slice(0, 4); }
+    // This summer (until it's over) and the next few. GCSEs can be retaken in November.
+    function sittings(c, now) {
+      var today = localDay(new Date()), y = +today.slice(0, 4), out = [];
+      for (var i = 0; i < 5; i++) ['06', '11'].forEach(function (m) {
+        var s = (y + i) + '-' + m;
+        if ((m === '06' || c.group === 'GCSE Maths') && today <= s + '-30') out.push(s);
+      });
+      if (now && out.indexOf(now) < 0) out.unshift(now);
+      return out;
+    }
+    function tally(sid, c) {
+      var t = { all: c.series.length * c.papers.length, done: 0, score: 0, marks: 0, rows: {} };
+      D.papers.forEach(function (x) {
+        if (x.student_id !== sid || x.course !== c.id) return;
+        t.rows[x.paper] = x;
+        t.done += 1;
+        if (x.score != null) { t.score += x.score; t.marks += x.out_of; }
+      });
+      t.average = t.marks ? Math.round(t.score / t.marks * 100) : null;
+      return t;
+    }
+    function awayText(n) { return n > 1 ? plural(n, 'day') : n === 1 ? 'Tomorrow' : n === 0 ? 'Today' : 'Done'; }
+
+    function datesHtml(c, sitting) {
+      var dates = c.dates[sitting];
+      if (!dates) return '<p class="portal-muted">' + (localDay(new Date()) > sitting + '-30' ? 'These exams have finished.'
+        : esc(boardName(c)) + ' hasn\'t published its ' + esc(sittingName(sitting).replace('S', 's')) + ' dates yet. They\'ll show here when it does.') + '</p>';
+      return '<ul class="exam-dates">' + dates.map(function (d, i) {
+        var n = daysUntil(d.slice(0, 10));
+        var about = c.papers.filter(function (x) { return x.exam === i + 1; }).map(function (x) { return x.about; }).join(' and ');
+        return '<li' + (n < 0 ? ' class="is-over"' : '') + '><strong class="exam-days">' + awayText(n) + '</strong><span>' + esc(c.exams[i]) + ' <span class="portal-muted">' + esc(about) + '</span></span>' +
+          '<span class="portal-muted portal-small">' + esc(formatDate(d.slice(0, 10))) + ', ' + (d.slice(11) === 'am' ? 'morning' : 'afternoon') + '</span></li>';
+      }).join('') + '</ul>';
+    }
+
+    function paperForm(sid, c, s, x, row) {
+      var id = 'pp-' + esc(sid + '-' + c.id + '-' + s.id + '-' + x.id);
+      return '<form class="form paper-form" data-course="' + esc(c.id) + '" data-paper="' + esc(s.id + '-' + x.id) + '" novalidate>' +
+        '<p><strong>' + esc(s.name) + ', ' + esc(x.name) + '</strong> <span class="portal-muted">' + esc(x.about) + '</span></p>' +
+        '<div class="field-row"><div class="field"><label for="' + id + '-s">Score out of ' + x.marks + ' <span class="optional">Optional</span></label>' +
+          '<input id="' + id + '-s" name="score" inputmode="numeric" autocomplete="off" maxlength="3" data-keep="' + id + '-s" value="' + (row && row.score != null ? row.score : '') + '"></div>' +
+        '<div class="field"><label for="' + id + '-d">Done on</label>' +
+          '<input id="' + id + '-d" name="done_on" type="date" max="' + localDay(new Date()) + '" data-keep="' + id + '-d" value="' + esc(row ? row.done_on : localDay(new Date())) + '"></div></div>' +
+        '<div class="paper-acts"><button class="btn btn-small" type="submit">' + (row ? 'Save' : 'Tick it off') + '</button>' +
+          '<button type="button" class="text-button" data-paper-close>Cancel</button>' +
+          (row ? '<button type="button" class="text-button" data-paper-undo>Not done yet</button>' : '') + '</div>' +
+        '<p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
+
+    function seriesRow(sid, c, s, t) {
+      var form = '';
+      var cells = c.papers.map(function (x) {
+        var key = s.id + '-' + x.id, row = t.rows[key], isOpen = open === [sid, c.id, key].join('|');
+        if (isOpen) form = paperForm(sid, c, s, x, row);
+        var says = !row ? 'to do' : row.score == null ? 'done' : row.score + ' out of ' + row.out_of;
+        return '<button type="button" class="paper-cell' + (row ? ' is-done' : '') + '" data-paper-open="' + esc(key) + '" data-course="' + esc(c.id) + '" aria-expanded="' + isOpen + '" aria-label="' + esc(s.name + ', ' + x.name + ': ' + says) + '">' +
+          '<span class="paper-tick" aria-hidden="true">' + (row ? '&#10003;' : '') + '</span><span>' + esc(x.name) + '</span>' +
+          (row && row.score != null ? '<strong>' + row.score + '/' + row.out_of + '</strong>' : '') + '</button>';
+      }).join('');
+      return '<li class="paper-row"><p>' + esc(s.name) + '</p><div class="paper-cells is-' + c.papers.length + '">' + cells + '</div>' + form + '</li>';
+    }
+
+    function chooser(sid, plan) {
+      var c = plan && courseOf(plan.course), taken = plansOf(sid).map(function (x) { return x.course; }), id = esc('ex-' + sid + '-' + (plan ? plan.course : 'new'));
+      var groups = courses().map(function (x) { return x.group; }).filter(function (g, i, a) { return a.indexOf(g) === i; });
+      var sitOptions = function (list, now) { return list.map(function (s) { return '<option value="' + s + '"' + (s === now ? ' selected' : '') + '>' + sittingName(s) + '</option>'; }).join(''); };
+      return '<form class="form exam-form" data-course="' + esc(plan ? plan.course : '') + '" novalidate><div class="field-row">' +
+        (plan ? '' : '<div class="field"><label for="' + id + '-c">Exam</label><select id="' + id + '-c" name="course" data-keep="' + id + '-c"><option value="">Choose&hellip;</option>' + groups.map(function (g) {
+          return '<optgroup label="' + esc(g) + '">' + courses().filter(function (x) { return x.group === g && taken.indexOf(x.id) < 0; }).map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(title(x)) + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></div>') +
+        '<div class="field"><label for="' + id + '-s">When</label><select id="' + id + '-s" name="sitting" data-keep="' + id + '-s">' + sitOptions(sittings(c || courses()[0], plan && plan.sitting), plan && plan.sitting) + '</select></div></div>' +
+        '<div class="paper-acts"><button class="btn btn-small" type="submit">Save</button>' +
+          (plan || taken.length ? '<button type="button" class="text-button" data-exam-close>Cancel</button>' : '') +
+          (plan ? '<button type="button" class="text-button" data-exam-remove>Take this exam off</button>' : '') + '</div>' +
+        '<p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
+
+    function courseHtml(sid, plan) {
+      var c = courseOf(plan.course), t = tally(sid, c), left = t.all - t.done, changing = choosing === sid + '|' + c.id;
+      return '<section class="hw-card papers-card"><header><div><h3>' + esc(title(c)) + '</h3><p class="portal-muted portal-small">' + esc(sittingName(plan.sitting)) + '</p></div>' +
+        (changing ? '' : '<button type="button" class="text-button" data-exam-change="' + esc(c.id) + '">Change</button>') + '</header>' +
+        (changing ? chooser(sid, plan) : '') + datesHtml(c, plan.sitting) +
+        '<div class="papers-sum"><p><strong>' + t.done + ' of ' + t.all + ' papers done</strong>' + (left ? ', ' + left + ' left' : '. That\'s all of them.') + (t.average != null ? ' &middot; average ' + t.average + '%' : '') + '</p>' +
+        '<div class="papers-bar" aria-hidden="true"><span style="width:' + (t.done / t.all * 100).toFixed(1) + '%"></span></div></div>' +
+        '<p class="portal-muted portal-small">Work from the top down, and keep the newest two sets for timed mocks close to the exam. Tap a paper to tick it off. ' +
+          '<a href="' + esc(c.link) + '" target="_blank" rel="noopener">Find the papers on ' + esc(boardName(c)) + '\'s website</a>.</p>' +
+        '<ul class="paper-list">' + c.series.map(function (s) { return seriesRow(sid, c, s, t); }).join('') + '</ul></section>';
+    }
+
+    function html(sid) {
+      if (!ready()) return '<p class="empty">Past papers will appear here soon.</p>';
+      var plans = plansOf(sid), who = sid === me.id && !staff ? '' : firstName(nameOf(sid));
+      if (!plans.length) return '<section class="hw-card papers-card"><h3>' + (who ? 'Which exam is ' + esc(who) + ' taking?' : 'Which exam are you taking?') + '</h3>' +
+        '<p class="portal-muted">Pick it once to see every past paper, the ones already done, and how long there is until each exam.</p>' + chooser(sid, null) + '</section>';
+      return plans.map(function (x) { return courseHtml(sid, x); }).join('') +
+        (choosing === sid + '|' ? '<section class="hw-card papers-card"><h3>Add another exam</h3>' + chooser(sid, null) + '</section>'
+          : '<p><button type="button" class="text-button" data-exam-add>Add another exam</button></p>');
+    }
+    function box(sid) { return '<div class="stack papers-box" data-papers-for="' + esc(sid) + '">' + html(sid) + '</div>'; }
+    function sumText(sid) {
+      return plansOf(sid).map(function (x) {
+        var c = courseOf(x.course), t = tally(sid, c), next = (c.dates[x.sitting] || []).map(function (d) { return daysUntil(d.slice(0, 10)); }).filter(function (n) { return n >= 0; })[0];
+        return t.done + ' of ' + t.all + ' done' + (next === undefined ? '' : next === 0 ? ', exam today' : ', next exam in ' + plural(next, 'day'));
+      }).join(' · ') || 'No exam chosen yet';
+    }
+    // On a student's card. The papers are only written out once it's opened, as there can be a lot of students.
+    function cardHtml(sid) {
+      if (!ready()) return '';
+      return '<details class="papers-details" data-keep="papers-' + esc(sid) + '" data-papers-card="' + esc(sid) + '"' + (shown[sid] ? ' open' : '') + '><summary><strong>Past papers</strong> <span class="portal-muted portal-small">' + esc(sumText(sid)) + '</span></summary>' +
+        '<div data-papers-slot>' + (shown[sid] ? box(sid) : '') + '</div></details>';
+    }
+
+    // --- What happens when things are pressed ---
+    function draw(sid) {
+      document.querySelectorAll('[data-papers-for]').forEach(function (b) { if (b.dataset.papersFor === sid && !b.closest('.preview-overlay')) b.innerHTML = html(sid); });
+      document.querySelectorAll('[data-papers-card]').forEach(function (d) { if (d.dataset.papersCard === sid) d.querySelector('summary span').textContent = sumText(sid); });
+    }
+    function find(sid, selector) { var b = document.querySelector('[data-papers-for="' + sid + '"]'); return b && b.querySelector(selector); }
+    function put(list, row, keys) {
+      var at = list.findIndex(function (x) { return keys.every(function (k) { return x[k] === row[k]; }); });
+      if (at < 0) list.push(row); else list[at] = row;
+    }
+    function drop(name, match) { D[name] = D[name].filter(function (x) { return !Object.keys(match).every(function (k) { return x[k] === match[k]; }); }); }
+
+    document.addEventListener('toggle', function (e) {
+      var d = e.target, sid = d.dataset && d.dataset.papersCard;
+      if (!sid) return;
+      shown[sid] = d.open;
+      var slot = d.querySelector('[data-papers-slot]');
+      if (!d.open) slot.innerHTML = ''; else if (!slot.firstChild) slot.innerHTML = box(sid);
+    }, true);
+
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('button'), root = b && b.closest('[data-papers-for]');
+      if (!root || root.closest('.preview-overlay')) return;
+      var sid = root.dataset.papersFor, form = b.closest('form');
+      if (b.dataset.paperOpen) {
+        var key = [sid, b.dataset.course, b.dataset.paperOpen].join('|'), again = open === key, cell = '[data-paper-open="' + b.dataset.paperOpen + '"][data-course="' + b.dataset.course + '"]';
+        open = again ? '' : key;
+        draw(sid);
+        var f = find(sid, again ? cell : '.paper-form input[name="score"]');
+        if (f) f.focus();
+      } else if (b.hasAttribute('data-paper-close')) {
+        open = ''; draw(sid);
+        var back = find(sid, '[data-paper-open="' + form.dataset.paper + '"][data-course="' + form.dataset.course + '"]');
+        if (back) back.focus();
+      } else if (b.hasAttribute('data-paper-undo')) {
+        var gone = { student_id: sid, course: form.dataset.course, paper: form.dataset.paper };
+        busy(form, true); say(form, 'Saving…');
+        client.from('paper_scores').delete().eq('student_id', sid).eq('course', gone.course).eq('paper', gone.paper).then(check).then(function () { drop('papers', gone); open = ''; draw(sid); })
+          .catch(function (err) { busy(form, false); say(form, friendly(err), 'error'); });
+      } else if (b.hasAttribute('data-exam-add')) { choosing = sid + '|'; draw(sid); var s = find(sid, '.exam-form select[name="course"]'); if (s) s.focus(); }
+      else if (b.dataset.examChange) { choosing = sid + '|' + b.dataset.examChange; draw(sid); var w = find(sid, '.exam-form select'); if (w) w.focus(); }
+      else if (b.hasAttribute('data-exam-close')) { choosing = ''; draw(sid); }
+      else if (b.hasAttribute('data-exam-remove')) {
+        if (!confirm('Take this exam off? The scores are kept, so they come back if you add it again.')) return;
+        var off = { student_id: sid, course: form.dataset.course };
+        busy(form, true); say(form, 'Saving…');
+        client.from('exam_plans').delete().eq('student_id', sid).eq('course', off.course).then(check).then(function () { drop('plans', off); choosing = ''; open = ''; draw(sid); })
+          .catch(function (err) { busy(form, false); say(form, friendly(err), 'error'); });
+      }
+    });
+
+    // The November choice is only for GCSEs, so the list of dates follows the exam
+    document.addEventListener('change', function (e) {
+      if (!e.target.matches('.exam-form select[name="course"]')) return;
+      var sel = e.target.form.elements.sitting, was = sel.value, c = courseOf(e.target.value) || courses()[0];
+      sel.innerHTML = sittings(c).map(function (s) { return '<option value="' + s + '"' + (s === was ? ' selected' : '') + '>' + sittingName(s) + '</option>'; }).join('');
+    });
+
+    document.addEventListener('submit', function (e) {
+      var form = e.target, root = form.closest && form.closest('[data-papers-for]');
+      if (!root) return;
+      e.preventDefault();
+      var sid = root.dataset.papersFor, row, table, onConflict;
+      if (form.classList.contains('exam-form')) {
+        var course = form.dataset.course || form.elements.course.value;
+        if (!course) return say(form, 'Choose an exam.', 'error');
+        table = 'exam_plans'; onConflict = 'student_id,course';
+        row = { student_id: sid, course: course, sitting: form.elements.sitting.value };
+      } else {
+        var c = courseOf(form.dataset.course), marks = c.papers.filter(function (x) { return form.dataset.paper.split('-')[1] === x.id; })[0].marks;
+        var typed = form.elements.score.value.trim(), on = form.elements.done_on.value;
+        if (typed && (!/^\d+$/.test(typed) || +typed > marks)) return say(form, 'The score should be a whole number from 0 to ' + marks + '.', 'error');
+        if (!on || on > localDay(new Date())) return say(form, on ? 'That date hasn\'t happened yet.' : 'Add the date it was done.', 'error');
+        table = 'paper_scores'; onConflict = 'student_id,course,paper';
+        row = { student_id: sid, course: c.id, paper: form.dataset.paper, done_on: on, score: typed ? +typed : null, out_of: marks };
+      }
+      busy(form, true); say(form, 'Saving…');
+      client.from(table).upsert(row, { onConflict: onConflict }).select().single().then(check).then(function (saved) {
+        put(table === 'exam_plans' ? D.plans : D.papers, saved, onConflict.split(','));
+        open = ''; choosing = '';
+        draw(sid);
+        var cell = row.paper && find(sid, '[data-paper-open="' + row.paper + '"][data-course="' + row.course + '"]');
+        if (cell) cell.focus();
+      }).catch(function (err) { busy(form, false); say(form, friendly(err), 'error'); });
+    });
+    return { ready: ready, box: box, cardHtml: cardHtml };
+  })();
+
   // ---- Preview a student's area (tutors): their real screens, with only their data, nothing clickable ----
   var Preview = (function () {
     var sid = null, tab = 'homework', box = null;
@@ -2339,6 +2563,7 @@
         lessons: (D.lessons || []).filter(mine),
         sessions: (D.sessions || []).filter(mine),
         billing: (D.billing || []).filter(mine),
+        plans: D.plans && D.plans.filter(mine), papers: (D.papers || []).filter(mine),
         messages: [], notifications: [],
         staffNames: D.profiles.filter(function (x) { return x.role !== 'student'; }).map(function (x) { return { id: x.id, full_name: x.full_name }; }),
       });
@@ -2354,6 +2579,7 @@
         page.querySelector('.portal-muted').textContent = c.todo ? plural(c.todo, 'piece') + ' of homework to do.' : 'You\'re all caught up.';
         page.querySelectorAll('.preview-tabs button').forEach(function (b) { b.setAttribute('aria-current', String(b.dataset.ptabShow === tab)); });
         if (tab === 'homework') StudentViews.homework(body);
+        else if (tab === 'papers') body.innerHTML = Papers.box(p.id);
         else if (tab === 'payments') body.innerHTML = Pay.studentHtml();
         else Library.render(body, false);
       });
@@ -2365,11 +2591,11 @@
       document.body.insertAdjacentHTML('beforeend', '<div class="preview-overlay" role="dialog" aria-modal="true" aria-label="Preview of ' + esc(firstName(p.full_name)) + '\'s student area">' +
         '<div class="preview-box"><div class="preview-top"><div><p class="preview-title">What ' + esc(firstName(p.full_name)) + ' sees</p>' +
         '<p class="portal-muted portal-small">A preview of their student area. Nothing in it can be clicked or changed.</p></div>' +
-        '<div class="seg" role="tablist" aria-label="Page">' + [['homework', 'Homework'], ['payments', 'Payments'], ['resources', 'Resources']].map(function (t) {
+        '<div class="seg" role="tablist" aria-label="Page">' + [['homework', 'Homework']].concat(Papers.ready() ? [['papers', 'Past papers']] : [], [['payments', 'Payments'], ['resources', 'Resources']]).map(function (t) {
           return '<button type="button" role="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         '<button type="button" class="btn btn-small btn-ghost btn-cant" data-preview-close>Close</button></div>' +
         '<div class="preview-page" inert><div class="portal-head"><p class="eyebrow">Student area</p><h1></h1><p class="portal-muted"></p></div>' +
-        '<nav class="pill-tabs app-tabs preview-tabs" aria-hidden="true">' + [['homework', 'Homework'], ['messages', 'Messages'], ['payments', 'Payments'], ['resources', 'Resources'], ['settings', 'Settings']].map(function (t) {
+        '<nav class="pill-tabs app-tabs preview-tabs" aria-hidden="true">' + [['homework', 'Homework']].concat(Papers.ready() ? [['papers', 'Past papers']] : [], [['messages', 'Messages'], ['payments', 'Payments'], ['resources', 'Resources'], ['settings', 'Settings']]).map(function (t) {
           return '<button type="button" data-ptab-show="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav>' +
         '<div class="preview-body"></div></div></div></div>');
       box = document.body.lastElementChild;
@@ -3350,6 +3576,7 @@
   });
 
   $('staff-students').addEventListener('submit', function (e) {
+    if (!e.target.classList.contains('student-form')) return;   // the past papers on the card save themselves
     e.preventDefault();
     var form = e.target, id = form.dataset.id;
     var update = { full_name: form.querySelector('.name-input').value.trim() };

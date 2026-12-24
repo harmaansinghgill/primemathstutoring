@@ -11,6 +11,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 - **Handing in**: PDFs or photos, a note for the tutor, and their self-mark score. They can add more files (for example, photos of their marking) or remove a wrong one until it's marked.
 - **Marks and feedback**: their own marking, the tutor's marking and the total.
 - **Comments** under each piece of homework, and a **Messages** tab for talking to their tutor, with photos and files.
+- **Past papers**: they pick their exam once, then tick off each paper and add their score. It shows what's left, their average, and how many days until each exam.
 - **Resources**: slides, notes and the full guides, in folders, with a search box that looks through titles, descriptions and folder names.
 - **Can't make it?** on their next lesson card: pick the lesson, say why, and add a note. They're told straight away how much notice that is, and whether it could still be charged. They can undo it until the lesson starts.
 - **The bell** at the top: everything new, in one list.
@@ -21,7 +22,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 - **To mark**: everything handed in and waiting, oldest first, with the mark form right there.
 - **Messages**: every student's conversation, with unread counts.
 - **Intro calls**: every free intro call booked on the website, with the family's details, a place for notes from the call, and buttons to mark it done, a no show or cancelled. Underneath, **My intro hours**: a week grid to close a slot or open an extra one, your usual weekly hours, your own Google Meet link for intro calls, and a switch to stop taking intros (for holidays).
-- **Students**: name, subjects, their tutor, a parent or guardian to email updates to, and private tutor notes that students never see.
+- **Students**: name, subjects, their tutor, a parent or guardian to email updates to, and private tutor notes that students never see. Each card also has the student's **Past papers**, which tutors can fill in for them.
 - **Resources** and **Settings**.
 
 **Emails and notifications** (everyone can turn each kind off in Settings)
@@ -69,6 +70,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `message-templates.sql` | Part 17: the messages in the tutors' Templates tab |
 | `lesson-cover.sql` | Part 18: more than one tutor for a student, and another tutor taking one lesson |
 | `free-lesson-credits.sql` | Part 19: free lessons owed, e.g. for recommending a friend. Set it on the student's card; the next lesson marked as happened uses one and isn't charged |
+| `past-papers.sql` | Part 20: the past paper tracker. Which exams a student is taking, and the papers they've done with their scores |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -290,6 +292,24 @@ In **Lessons**, **Next 7 days**, press **Change tutor** on a lesson. It only cha
 The time, price and Meet link stay the same. The covering tutor is asked if it happened, and it counts as their hours. Google
 still sees the usual account as the call's host, so students should be signed in to a Google account to go straight in.
 To change a student's tutor for good, use **Change** on their weekly lesson, and **Tutor** on their card in Students.
+
+## Past papers
+
+Students have a **Past papers** tab. Tutors have the same thing at the bottom of each student's card in **Students**. It covers
+GCSE Maths (AQA, Edexcel and OCR, Higher and Foundation), A level Maths and AS Maths (Edexcel, AQA, OCR A and OCR MEI). The tab stays
+hidden until `past-papers.sql` has been run.
+
+The papers and exam dates are in `papers.js`, and only this file needs changing to add more:
+
+- **New papers**: once a board has put a series on its public website, add it to the end of its list, like `jun26` for June 2026. The
+  newest ones are locked for schools until then, so students shouldn't see them here.
+- **New exam dates**: add the next year once the board has published its **final** timetable. Until then the page says the dates
+  aren't out yet. The 2027 dates were checked against each board's final timetable on 24 December 2026.
+
+The page links to each board's own website for the papers. It doesn't store any.
+
+Two tests check it, both with made-up people and nowhere near the live database: `tests/past-papers.sh` (who can see and change
+what) and `tests/past-papers.js` (the page itself).
 
 ## Message templates
 

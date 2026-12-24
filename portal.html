@@ -150,12 +150,14 @@
       </div>
       <nav class="pill-tabs app-tabs" id="student-tabs" aria-label="Student area">
         <button type="button" data-tab="homework" aria-current="true">Homework <span class="badge" data-badge="homework" hidden></span></button>
+        <button type="button" data-tab="papers" id="tab-papers" hidden>Past papers</button>
         <button type="button" data-tab="messages">Messages <span class="badge" data-badge="messages" hidden></span></button>
         <button type="button" data-tab="payments">Payments</button>
         <button type="button" data-tab="resources">Resources</button>
         <button type="button" data-tab="settings">Settings</button>
       </nav>
       <div class="app-panel" id="s-homework"></div>
+      <div class="app-panel" id="s-papers" hidden></div>
       <div class="app-panel" id="s-payments" hidden></div>
       <div class="app-panel" id="s-messages" hidden></div>
       <div class="app-panel" id="s-resources" hidden></div>
@@ -388,6 +390,7 @@
 </main>
 
 <script src="/vendor/supabase.js"></script>
+<script src="/papers.js"></script>
 <script src="/portal.js"></script>
 </body>
 </html>
