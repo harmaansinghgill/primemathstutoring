@@ -82,7 +82,7 @@ begin
   v_shared := cardinality(v_team) > 1;
   v_now := coalesce(c.tutor_id, case when v_shared then null else l.tutor_id end);
   v_team := array_remove(v_team || l.tutor_id || v_now, null);
-  v_key := 'cover:' || l.id || ':' || p_date || ':' || extract(epoch from clock_timestamp())::bigint || ':';
+  v_key := 'cover:' || l.id || ':' || p_date || ':' || (extract(epoch from clock_timestamp()) * 1000)::bigint || ':';
   select coalesce(nullif(split_part(full_name, ' ', 1), ''), 'your student') into v_student from public.profiles where id = l.student_id;
 
   if p_tutor is null then
@@ -142,7 +142,8 @@ drop trigger if exists lesson_session_cover on public.lesson_sessions;
 create trigger lesson_session_cover before insert on public.lesson_sessions
   for each row execute function public.lesson_session_cover();
 
--- If a lesson is cancelled, tell the student's other tutors and whoever was covering. (Its own tutor is told already.)
+-- If a lesson is cancelled, tell the student's other tutors and whoever was covering. (When the student
+-- cancels, cancel_lesson has already told its own tutor.)
 -- Once a shared lesson is over, ask the other tutors too, as any of them may have taught it.
 create or replace function public.lesson_session_team() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -153,7 +154,8 @@ declare
   t uuid;
 begin
   if new.cancelled_at is not null and new.starts_at > now() and (tg_op = 'INSERT' or old.cancelled_at is null) then
-    for t in select distinct x from unnest(v_team || new.tutor_id) x where x is not null and x is distinct from v_usual and x is distinct from auth.uid() loop
+    for t in select distinct x from unnest(v_team || new.tutor_id) x where x is not null and x is distinct from auth.uid()
+      and (x is distinct from v_usual or auth.uid() is distinct from new.student_id) loop
       perform public.notify(t, 'lesson_cancelled', v_name || '''s lesson on ' || public.lesson_when(new.starts_at) || ' is cancelled',
         'So you''re free then.', null, new.student_id, 'cancel-team:' || new.id || ':' || t || ':' || extract(epoch from new.cancelled_at)::bigint);
     end loop;
