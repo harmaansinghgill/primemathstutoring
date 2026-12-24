@@ -67,7 +67,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `meet-open.sql` | Part 15: Meet links that let people straight in, whichever account they're signed in to |
 | `meet-hosts.sql` | Part 16: tutors host their own calls on their own Google account |
 | `message-templates.sql` | Part 17: the messages in the tutors' Templates tab |
-| `lesson-cover.sql` | Part 18: another tutor taking one lesson |
+| `lesson-cover.sql` | Part 18: more than one tutor for a student, and another tutor taking one lesson |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -267,6 +267,16 @@ can see it. **Shared with students** is what students can see.
 - **Checked and ready for students** can only be ticked by an admin. Until then, other tutors can open a lesson but not
   share it. A tutor can always share files they added themselves.
 - **Add a file to the library** is at the bottom. Tutors can remove files they added; admins can remove any.
+
+## Sharing a student between tutors
+
+On the student's card in **Students**, tick other tutors under **Also taught by**. Untick to take one off. Taking off the main
+tutor makes the next one the main tutor.
+
+- Every one of their tutors has them under **My students**, and hears about messages, homework and cancellations.
+- Any of them can teach any lesson. Pressing **I'll teach this one** beforehand is optional and tells the others and the student.
+- Afterwards, each is asked if the lesson happened. Whoever taught it presses **I taught it**, and it counts as their hours.
+- The student's page says "with Harmaan or Jeet". Families are charged the same.
 
 ## Another tutor taking one lesson
 

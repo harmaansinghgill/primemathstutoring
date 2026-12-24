@@ -210,7 +210,7 @@
       client.from('lesson_sessions').select('*').order('starts_at', { ascending: false }).limit(staff ? 400 : 120),
       client.from('business_settings').select('*'),
       staff ? client.from('message_templates').select('*').order('position', { ascending: true }).order('title', { ascending: true }) : Promise.resolve({ data: [] }),
-      client.from('lesson_covers').select('*').gte('lesson_date', new Date(Date.now() - 86400000).toISOString().slice(0, 10)),
+      client.from('lesson_covers').select('*').gte('lesson_date', new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       var r = all[0];
@@ -256,6 +256,12 @@
   }
   var StudentsView = { whose: 'mine' };
   function students() { return D.profiles.filter(function (p) { return p.role === 'student'; }); }
+  // A student's tutors, the main one first. Most have one; some are shared between two or more.
+  function teamOf(p) {
+    return p ? [p.tutor_id].concat(p.also_tutors || []).filter(function (id, i, a) { return id && a.indexOf(id) === i && (!staff || profileOf(id)); }) : [];
+  }
+  function isMine(p) { return teamOf(p).indexOf(me.id) >= 0; }
+  function teamNames(p, sep, full) { return teamOf(p).map(function (id) { return id === me.id && staff ? 'you' : full ? nameOf(id) : firstName(nameOf(id)); }).join(sep || ' and '); }
   function staffList() { return D.profiles.filter(function (p) { return p.role !== 'student'; }); }
   function homeworkById(id) { return by(D.homework, 'id', id)[0]; }
   function submissionFor(hwId, studentId) {
@@ -788,9 +794,9 @@
       (staff ? '' : studentInfoNote()) + '</div></div>';
   }
   function studentInfoNote() {
-    var tutor = me.tutor_id ? nameOf(me.tutor_id) : '';
+    var tutor = teamNames(me, ' and ', true);
     return '<div class="portal-note"><h2>Your tutor and updates</h2>' +
-      '<p class="portal-muted">' + (tutor ? 'Your tutor is ' + esc(tutor) + '.' : 'Your tutor will be added soon.') + '</p>' +
+      '<p class="portal-muted">' + (tutor ? 'Your tutor' + (teamOf(me).length > 1 ? 's are ' : ' is ') + esc(tutor) + '.' : 'Your tutor will be added soon.') + '</p>' +
       (me.parent_updates && me.parent_email ? '<p class="portal-muted">' + esc(me.parent_name || 'Your parent or guardian') + ' (' + esc(me.parent_email) + ') also gets emails about new homework, reminders and marks. Ask your tutor if this needs changing.</p>' : '') +
       '</div>';
   }
@@ -880,7 +886,7 @@
       var l = next.l, start = next.start;
       return '<div class="next-lesson-wrap"><div class="next-lesson' + (next.live ? ' is-live' : '') + '"><div><p class="next-lesson-label">' + (next.live ? 'Your lesson is starting' : 'Your next lesson') + '</p>' +
         '<p class="next-lesson-when">' + esc(next.live ? 'Now' : Lessons.dayLabel(next.key)) + ', ' + esc(Lessons.clock(start)) + ' to ' + esc(Lessons.clock(start + l.minutes)) + '</p>' +
-        '<p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOf(next.tutor)) + (next.tutor !== l.tutor_id ? ', this time only' : '') + ' &middot; same link every week</p>' +
+        '<p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(next.open ? teamNames(me, ' or ') : nameOf(next.tutor)) + (next.tutor !== l.tutor_id && !next.shared ? ', this time only' : '') + ' &middot; same link every week</p>' +
         '<p class="portal-muted portal-small">Sign in to a Google account before you join (any one will do), and you\'ll go straight in.</p></div>' +
         '<div class="next-lesson-acts">' + (l.meet_link ? '<a class="btn btn-join" href="' + esc(l.meet_link) + '" target="_blank" rel="noopener">Join on Google Meet</a>'
           : '<p class="portal-muted portal-small">Your Google Meet link will appear here.</p>') +
@@ -959,7 +965,7 @@
     },
 
     messages: function (root) {
-      var tutor = me.tutor_id ? nameOf(me.tutor_id) : '';
+      var tutor = teamNames(me, ' and ', true);
       root.innerHTML = '<div class="convo window"><div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">' +
         (tutor ? 'Messages with ' + esc(tutor) : 'Messages with your tutor') + '</span></div>' +
         Threads.html(me.id, null) + '</div>' +
@@ -1189,7 +1195,7 @@
     }
     function panel(key, files) {
       var share = files.filter(shareable), all = students();
-      var mine = all.filter(function (p) { return p.tutor_id === me.id || !p.tutor_id; }), others = all.filter(function (p) { return mine.indexOf(p) < 0; });
+      var mine = all.filter(function (p) { return isMine(p) || !p.tutor_id; }), others = all.filter(function (p) { return mine.indexOf(p) < 0; });
       var checked = files.every(function (f) { return f.checked; });
       var html = '<div class="bank-panel">';
       if (share.length && me.role === 'admin') html += '<label class="toggle"><input type="checkbox" data-bank-check' + (checked ? ' checked' : '') + '><span><strong>Checked and ready for students</strong>' +
@@ -1526,14 +1532,15 @@
     },
 
     students: function () {
+      if (!$('add-tutor').options.length) setUpAddStudent();
       // "My students" shows your own students (and anyone without a tutor yet), each folded up.
       // "Everyone" adds the other tutors' students and the tutor accounts.
       var all = D.profiles.filter(function (p) { return p.id !== me.id; });
       var mineOnly = StudentsView.whose === 'mine';
-      var list = all.filter(function (p) { return !mineOnly || (p.role === 'student' && (p.tutor_id === me.id || !p.tutor_id)); });
-      var rank = function (p) { return p.role !== 'student' ? 3 : !p.tutor_id ? 0 : p.tutor_id === me.id ? 1 : 2; };
+      var list = all.filter(function (p) { return !mineOnly || (p.role === 'student' && (isMine(p) || !p.tutor_id)); });
+      var rank = function (p) { return p.role !== 'student' ? 3 : !p.tutor_id ? 0 : isMine(p) ? 1 : 2; };
       list.sort(function (a, b) { return rank(a) - rank(b) || (a.full_name || a.email).localeCompare(b.full_name || b.email); });
-      var myCount = all.filter(function (p) { return p.role === 'student' && p.tutor_id === me.id; }).length;
+      var myCount = all.filter(function (p) { return p.role === 'student' && isMine(p); }).length;
       var tutors = staffList();
       var head = '<div class="lessons-head"><p class="portal-muted portal-small">' + (mineOnly ? 'Your students. Tap a name to open it.' : 'Everyone: all students and tutors.') + '</p>' +
         '<div class="seg" role="tablist" aria-label="Whose students">' + [['mine', 'My students (' + myCount + ')'], ['all', 'Everyone']].map(function (t) {
@@ -1554,11 +1561,10 @@
         var todo = assigned.filter(function (h) { return !submissionFor(h.id, p.id); }).length;
         var waiting = D.submissions.filter(function (s) { return s.student_id === p.id && !s.marked_at; }).length;
         var note = by(D.notes, 'student_id', p.id)[0];
-        var tutorName = p.tutor_id ? firstName(nameOf(p.tutor_id)) : '';
         var bill = isStudent ? Pay.billingOf(p.id) : null;
         var payText = !isStudent ? '' : bill && bill.status === 'active' ? 'Paying by ' + (bill.method_type === 'bacs_debit' ? 'Direct Debit' : 'card') : 'Payments not set up';
         var sumLine = isStudent
-          ? (!p.tutor_id ? '<strong class="intro-when">Needs a tutor</strong> ' : (p.tutor_id === me.id ? '' : 'With ' + esc(tutorName) + ' &middot; ')) +
+          ? (!p.tutor_id ? '<strong class="intro-when">Needs a tutor</strong> ' : (p.tutor_id === me.id && teamOf(p).length === 1 ? '' : (teamOf(p).length > 1 ? 'Shared by ' : 'With ') + esc(teamNames(p)) + ' &middot; ')) +
             (p.tutor_id ? plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark &middot; ' + esc(payText) : '')
           : esc(p.role.charAt(0).toUpperCase() + p.role.slice(1));
         return '<details class="student-card" data-keep="stu-' + id + '"><summary><span class="student-sum-name">' + esc(p.full_name || p.email) + '</span>' +
@@ -1574,6 +1580,9 @@
             ? '<fieldset class="field"><legend>Subjects</legend><div class="chips">' + subjects + '</div></fieldset>' +
               '<div class="field"><label for="tutor-' + id + '">Tutor</label><select id="tutor-' + id + '" class="tutor-select"><option value="">Not assigned yet</option>' +
                 tutors.map(function (t) { return '<option value="' + esc(t.id) + '"' + (p.tutor_id === t.id ? ' selected' : '') + '>' + esc(t.full_name || t.email) + '</option>'; }).join('') + '</select></div>' +
+              (tutors.length > 1 ? '<fieldset class="field"><legend>Also taught by <span class="optional">Optional</span></legend><div class="chips also-tutors">' + tutors.map(function (t) {
+                return '<label class="chip"><input type="checkbox" value="' + esc(t.id) + '"' + ((p.also_tutors || []).indexOf(t.id) >= 0 && p.tutor_id !== t.id ? ' checked' : '') + '><span>' + esc(t.full_name || t.email) + '</span></label>'; }).join('') + '</div>' +
+                '<p class="portal-muted portal-small">Tick a tutor to share this student. You all get their messages and homework, and any of you can teach a lesson. Untick to take a tutor off.</p></fieldset>' : '') +
               '<div class="field-row"><div class="field"><label for="pname-' + id + '">Parent or guardian <span class="optional">Optional</span></label>' +
                 '<input id="pname-' + id + '" class="parent-name" data-keep="pname-' + id + '" value="' + esc(p.parent_name || '') + '" placeholder="Name"></div>' +
               '<div class="field"><label for="pemail-' + id + '">Their email</label>' +
@@ -1677,6 +1686,11 @@
       return 'Cancelled with ' + noticeText(noticeMins(s.starts_at, s.cancelled_at)) + ' &middot; ' + esc(reasonText(s.cancel_reason)) +
         (s.cancel_note ? ' &middot; &ldquo;' + esc(s.cancel_note) + '&rdquo;' : '');
     }
+    // Shared between tutors, and nobody has said they're taking it: any of them may have taught it
+    function openToTeam(x) {
+      var p = profileOf(x.student_id), key = ukKey(new Date(x.starts_at));
+      return teamOf(p).length > 1 && isMine(p) && !(D.covers || []).some(function (c) { return c.lesson_id === x.lesson_id && c.lesson_date === key && c.tutor_id; });
+    }
     function pendingCancel(s) { return s.status === 'to_check' && !!s.cancelled_at; }
     function showsAmount(s) { return s.status !== 'cancelled' && s.charge_status !== 'free' && !pendingCancel(s); }
 
@@ -1757,7 +1771,7 @@
     // --- The lesson register, in the tutors' Lessons tab ---
     function registerHtml(who) {
       loadMode();
-      var all = (D.sessions || []).filter(function (x) { return who === 'all' || x.tutor_id === me.id; });
+      var all = (D.sessions || []).filter(function (x) { return who === 'all' || x.tutor_id === me.id || (x.status === 'to_check' && openToTeam(x)); });
       var byDate = function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); };
       var check = all.filter(function (x) { return x.status === 'to_check' && !x.cancelled_at; }).sort(byDate);
       var cancels = all.filter(pendingCancel).sort(byDate);
@@ -1779,7 +1793,10 @@
             (new Date(x.starts_at) <= new Date() ? '<button type="button" class="text-button" data-mark="happened" data-id="' + id + '">It happened after all</button>' : '') +
             '<button type="button" class="text-button" data-undo-cancel="' + id + '">Undo the cancellation</button>';
         } else if (ask) {
-          acts = '<button type="button" class="btn btn-small" data-mark="happened" data-id="' + id + '">Yes, it happened</button>' +
+          var team = teamOf(profileOf(x.student_id));
+          acts = (team.length > 1 ? team.slice().sort(function (a, b) { return (b === me.id) - (a === me.id); }).map(function (t) {
+              return '<button type="button" class="btn btn-small' + (t === me.id ? '' : ' btn-ghost') + '" data-taught="' + esc(t) + '" data-id="' + id + '">' + (t === me.id ? 'I' : esc(firstName(nameOf(t)))) + ' taught it</button>'; }).join('')
+            : '<button type="button" class="btn btn-small" data-mark="happened" data-id="' + id + '">Yes, it happened</button>') +
             '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(x.lesson_id) + '" data-date="' + ukKey(new Date(x.starts_at)) + '" data-starts="' + esc(x.starts_at) + '">No, it was cancelled</button>';
         } else acts = (!x.charge_status && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
             (admin && x.charge_status === 'paid' ? '<button type="button" class="text-button res-delete" data-pay-refund="' + esc(x.id) + '">Refund</button>' : '') +
@@ -1951,6 +1968,13 @@
           .catch(function (err) { undo.disabled = false; alert(friendly(err)); });
         return;
       }
+      var tg = e.target.closest('[data-taught]');
+      if (tg) {
+        tg.disabled = true;
+        client.rpc('lesson_taught', { p_id: tg.dataset.id, p_tutor: tg.dataset.taught }).then(check).then(refresh)
+          .catch(function (err) { tg.disabled = false; alert(friendly(err)); });
+        return;
+      }
       var mark = e.target.closest('[data-mark]');
       if (mark) {
         var args = { p_id: mark.dataset.id, p_status: mark.dataset.mark };
@@ -1983,7 +2007,7 @@
 
     return { studentHtml: studentHtml, registerHtml: registerHtml, billingOf: billingOf, money: money, amountOf: amountOf, lengthText: lengthText, cancelOf: cancelOf,
       ukMoment: ukMoment, pendingCancel: pendingCancel, when: when,
-      toCheck: function () { return (D.sessions || []).filter(function (x) { return x.status === 'to_check' && x.tutor_id === me.id; }).length; } };
+      toCheck: function () { return (D.sessions || []).filter(function (x) { return x.status === 'to_check' && (x.tutor_id === me.id || openToTeam(x)); }).length; } };
   })();
 
   // --- Weekly lessons and Google Meet (tutors) --------------------------------------------------------
@@ -2020,8 +2044,9 @@
           if (l.status !== 'active' || l.weekday !== dow(key) || key < l.starts_on) return;
           var s = toMins(l.start_time), e = s + l.minutes;
           if (i === 0 && e <= now.mins) return;
+          var shared = teamOf(profileOf(l.student_id)).length > 1;
           var cover = (D.covers || []).filter(function (c) { return c.lesson_id === l.id && c.lesson_date === key; })[0] || null;
-          out.push({ l: l, key: key, start: s, live: i === 0 && s - 10 <= now.mins && now.mins < e, cancel: Pay.cancelOf(l.id, key), cover: cover, tutor: (cover && cover.tutor_id) || l.tutor_id });
+          out.push({ l: l, key: key, start: s, live: i === 0 && s - 10 <= now.mins && now.mins < e, cancel: Pay.cancelOf(l.id, key), cover: cover, tutor: (cover && cover.tutor_id) || l.tutor_id, shared: shared, open: shared && !(cover && cover.tutor_id) });
         });
       }
       return out.sort(function (a, b) { return a.key === b.key ? a.start - b.start : a.key < b.key ? -1 : 1; });
@@ -2081,16 +2106,18 @@
     // Another tutor taking one lesson: ask the others, take it, or pass it to someone (see lesson-cover.sql)
     var swap = null;
     function coverHtml(r) {
-      var id = r.l.id + '|' + r.key, asked = r.cover && r.cover.asked, mine = r.tutor === me.id, usual = r.l.tutor_id === me.id;
+      var id = r.l.id + '|' + r.key, asked = r.cover && r.cover.asked, mine = !r.open && r.tutor === me.id, usual = r.l.tutor_id === me.id || (r.shared && isMine(profileOf(r.l.student_id)));
       var act = function (kind, text, big, tutor) { return '<button type="button" class="' + (big ? 'btn btn-small' : 'text-button') + '" data-cover-do="' + kind + '" data-slot="' + esc(id) + '"' + (tutor ? ' data-tutor="' + esc(tutor) + '"' : '') + '>' + text + '</button>'; };
-      var line = !asked ? '' : '<div class="cover-line"><p><strong>' + (mine ? 'You\'ve asked the others to teach this one.' : esc(firstName(nameOfP(r.tutor))) + ' can\'t make this one. Can you teach it?') + '</strong></p>' +
+      var line = !asked ? '' : '<div class="cover-line"><p><strong>' + (mine || (r.open && usual) ? 'The other tutors have been asked to teach this one.' : r.open ? 'Can you teach this one?' : esc(firstName(nameOfP(r.tutor))) + ' can\'t make this one. Can you teach it?') + '</strong></p>' +
         (mine ? act('unask', 'Never mind, I\'ll do it') : act('take', 'I\'ll teach this one', true, me.id)) + '</div>';
+      // A shared student: any of their tutors can say they're taking it, with one tap
+      if (r.open && usual && !asked) line = '<div class="cover-line">' + act('take', 'I\'ll teach this one', true, me.id) + '<span class="portal-muted portal-small">Optional. Lets the others know.</span></div>';
       if (swap !== id) return line;
-      var may = mine || usual || me.role === 'admin', others = staffList().filter(function (p) { return p.id !== r.tutor; });
+      var may = mine || usual || me.role === 'admin', others = staffList().filter(function (p) { return r.open || p.id !== r.tutor; });
       return line + '<div class="cover-box"><p class="portal-small">For this lesson only. The time, price and Meet link stay the same, and the student is told who\'s teaching.</p><div class="intro-actions">' +
-        (!mine && !asked ? act('take', 'I\'ll teach this one', true, me.id) : '') +
+        (!mine && !asked && !(r.open && usual) ? act('take', 'I\'ll teach this one', true, me.id) : '') +
         (may && !asked ? act('ask', 'Ask the other tutors') : '') +
-        (r.tutor !== r.l.tutor_id && may && !usual ? act('give', 'Back to ' + esc(firstName(nameOfP(r.l.tutor_id))), false, r.l.tutor_id) : '') + '</div>' +
+        (r.tutor !== r.l.tutor_id && may && !usual && !r.shared ? act('give', 'Back to ' + esc(firstName(nameOfP(r.l.tutor_id))), false, r.l.tutor_id) : '') + '</div>' +
         (may ? '<div class="cover-give"><label class="visually-hidden" for="cover-to">Give it to</label><select id="cover-to"><option value="">Give it to…</option>' + others.map(function (p) {
           return '<option value="' + esc(p.id) + '">' + (p.id === me.id ? 'Me' : esc(p.full_name || p.email)) + '</option>'; }).join('') + '</select>' + act('pick', 'Save', false) + '</div>' : '') +
         '<p class="form-status" role="status" aria-live="polite"></p></div>';
@@ -2100,9 +2127,9 @@
       var l = by(D.lessons, 'id', parts[0])[0], row = b.closest('.lesson-row');
       if (kind === 'pick') { tutor = row.querySelector('#cover-to').value; if (!tutor) return say(row.querySelector('.cover-box'), 'Choose a tutor first.', 'error'); }
       if (tutor) {
-        var s = toMins(l.start_time), clash = coming(active(), 60).some(function (r) { return r.key === parts[1] && r.l.id !== l.id && r.tutor === tutor && !r.cancel && r.start < s + l.minutes && s < r.start + r.l.minutes; });
+        var s = toMins(l.start_time), clash = coming(active(), 60).some(function (r) { return r.key === parts[1] && r.l.id !== l.id && !r.open && r.tutor === tutor && !r.cancel && r.start < s + l.minutes && s < r.start + r.l.minutes; });
         if (clash && !confirm((tutor === me.id ? 'You already have' : firstName(nameOfP(tutor)) + ' already has') + ' a lesson at that time. Change it anyway?')) return;
-        if (!clash && kind === 'take' && l.tutor_id !== me.id && !confirm('Teach ' + firstName(nameOfP(l.student_id)) + ' on ' + dayLabel(parts[1]) + '? The student and their tutor are told.')) return;
+        if (!clash && kind === 'take' && l.tutor_id !== me.id && !isMine(profileOf(l.student_id)) && !confirm('Teach ' + firstName(nameOfP(l.student_id)) + ' on ' + dayLabel(parts[1]) + '? The student and their tutor are told.')) return;
       }
       b.disabled = true;
       client.rpc('cover_lesson', { p_lesson: parts[0], p_date: parts[1], p_tutor: tutor, p_ask: kind === 'ask' }).then(check)
@@ -2112,7 +2139,7 @@
     function comingHtml() {
       // My lessons, ones I'm covering, and ones another tutor needs someone for
       var rows = coming(active(), 14).filter(function (r) {
-        if (who === 'mine' && r.l.tutor_id !== me.id && r.tutor !== me.id && !(r.cover && r.cover.asked)) return false;
+        if (who === 'mine' && r.l.tutor_id !== me.id && r.tutor !== me.id && !(r.cover && r.cover.asked) && !(r.shared && isMine(profileOf(r.l.student_id)))) return false;
         return r.key < addDays(ukNow().key, 7) || (r.cover && !r.cancel);
       });
       return '<div class="lessons-head"><h2 class="portal-section-title">Next 7 days</h2>' +
@@ -2127,7 +2154,7 @@
           return '<li class="lesson-row' + (r.live ? ' is-live' : '') + (r.cancel ? ' is-cancelled' : '') + '"><div class="lesson-when"><strong>' + (r.live ? 'Now' : esc(dayLabel(r.key, true))) + '</strong><span>' +
             esc(clock(r.start)) + ' to ' + esc(clock(r.start + l.minutes)) + '</span></div>' +
             '<div class="lesson-who"><strong>' + esc(nameOfP(l.student_id)) + '</strong><span class="portal-muted portal-small">' + esc(l.subject || 'Maths') +
-            (r.tutor !== l.tutor_id ? ' &middot; ' + (r.tutor === me.id ? 'you\'re covering for ' + esc(firstName(nameOfP(l.tutor_id))) : esc(firstName(nameOfP(r.tutor))) + ' is covering') : who === 'all' ? ' &middot; ' + esc(nameOfP(l.tutor_id)) : '') + '</span></div>' + right +
+            (r.shared ? ' &middot; ' + (r.open ? esc(teamNames(profileOf(l.student_id), ' or ')) : r.tutor === me.id ? 'you\'re teaching' : esc(firstName(nameOfP(r.tutor))) + ' is teaching') : r.tutor !== l.tutor_id ? ' &middot; ' + (r.tutor === me.id ? 'you\'re covering for ' + esc(firstName(nameOfP(l.tutor_id))) : esc(firstName(nameOfP(r.tutor))) + ' is covering') : who === 'all' ? ' &middot; ' + esc(nameOfP(l.tutor_id)) : '') + '</span></div>' + right +
             (r.cancel ? '' : coverHtml(r)) + '</li>';
         }).join('') + '</ul>' : '<p class="empty">' + (who === 'mine' ? 'No lessons of yours in the next 7 days.' : 'No lessons in the next 7 days.') + '</p>');
     }
@@ -2168,7 +2195,7 @@
           if (editing === l.id) return '<div class="window lesson-card is-editing"><div class="form"><h3>' + esc(nameOfP(l.student_id)) + '</h3>' + formHtml(l) + '</div></div>';
           var s = toMins(l.start_time);
           return '<article class="window lesson-card" data-id="' + esc(l.id) + '"><div class="lesson-card-body">' +
-            '<div><h3>' + esc(nameOfP(l.student_id)) + '</h3><p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(nameOfP(l.tutor_id)) + '</p></div>' +
+            '<div><h3>' + esc(nameOfP(l.student_id)) + '</h3><p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(teamOf(profileOf(l.student_id)).length > 1 ? teamNames(profileOf(l.student_id), ' or ') : nameOfP(l.tutor_id)) + '</p></div>' +
             '<p class="lesson-slot"><strong>' + DAYS[l.weekday] + 's</strong> ' + esc(clock(s)) + ' to ' + esc(clock(s + l.minutes)) +
               (l.starts_on > ukNow().key ? '<span class="portal-muted portal-small"> &middot; from ' + esc(formatDate(l.starts_on)) + '</span>' : '') + '</p>' +
             '<div class="lesson-card-actions">' + joinHtml(l) +
@@ -2878,7 +2905,7 @@
       if (p) {
         v.parent = first(p.parent_name) || first(b && b.parent_name);
         v.child = first(p.full_name); v.child_full = p.full_name; v.login = p.email;
-        v.tutor = p.tutor_id ? first((profileOf(p.tutor_id) || {}).full_name) : '';
+        v.tutor = teamOf(p).map(function (id) { return first((profileOf(id) || {}).full_name); }).join(' and ');
         v.price = p.hourly_rate_pence ? Pay.money(p.hourly_rate_pence) : '';
         var mine = (D.lessons || []).filter(function (l) { return l.student_id === p.id && l.status === 'active'; });
         if (mine.length) {
@@ -3001,7 +3028,7 @@
       if (sections().indexOf(section) === -1) section = sections()[0] || '';
       if (student && !profileOf(student)) student = '';
       var opt = function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === student ? ' selected' : '') + '>' + esc(p.full_name || p.email) + '</option>'; };
-      var mine = students().filter(function (p) { return p.tutor_id === me.id; }), rest = students().filter(function (p) { return p.tutor_id !== me.id; });
+      var mine = students().filter(isMine), rest = students().filter(function (p) { return !isMine(p); });
       el.innerHTML = '<div class="stack"><div><h2 class="portal-section-title">Templates</h2>' +
         '<p class="portal-muted">Choose the student, open a message, fill in anything in [brackets], and send it yourself from WhatsApp or email.</p></div>' +
         '<div class="form tpl-pick"><div class="field"><label for="tpl-student">Student</label><select id="tpl-student"><option value="">No one chosen</option>' +
@@ -3086,7 +3113,7 @@
     function takes(p) { return (p.subjects || []).indexOf(subject()) !== -1; }
     function pool() { return students().filter(takes); }
     function label(p) { return p.full_name || p.email; }
-    function mine() { return pool().filter(function (p) { return p.tutor_id === me.id; }); }
+    function mine() { return pool().filter(isMine); }
 
     function render() {
       picked = picked.filter(function (id) { var p = profileOf(id); return p && takes(p); });
@@ -3111,7 +3138,7 @@
         var hay = (label(p) + ' ' + (p.email || '')).toLowerCase();
         return picked.indexOf(p.id) === -1 && words.every(function (w) { return hay.indexOf(w) !== -1; });
       }).sort(function (a, b) {
-        var ra = a.tutor_id === me.id ? 0 : 1, rb = b.tutor_id === me.id ? 0 : 1;
+        var ra = isMine(a) ? 0 : 1, rb = isMine(b) ? 0 : 1;
         if (q) { ra = ra * 2 + (label(a).toLowerCase().indexOf(q) === 0 ? 0 : 1); rb = rb * 2 + (label(b).toLowerCase().indexOf(q) === 0 ? 0 : 1); }
         return ra - rb || label(a).localeCompare(label(b));
       });
@@ -3120,7 +3147,7 @@
       if (active >= shown.length) active = shown.length - 1;
       var box = $('hw-options');
       box.innerHTML = shown.length ? shown.map(function (p, i) {
-        var with_ = p.tutor_id && p.tutor_id !== me.id ? 'With ' + firstName(nameOf(p.tutor_id)) : !p.tutor_id ? 'No tutor yet' : '';
+        var with_ = p.tutor_id && !isMine(p) ? 'With ' + teamNames(p) : !p.tutor_id ? 'No tutor yet' : '';
         return '<li role="option" id="hw-opt-' + i + '" data-pick="' + esc(p.id) + '" aria-selected="' + (i === active) + '"' + (i === active ? ' class="is-active"' : '') + '>' +
           '<span>' + esc(label(p)) + '</span>' + (with_ ? '<span class="portal-muted">' + esc(with_) + '</span>' : '') + '</li>';
       }).join('') + (more > 0 ? '<li class="picker-more" role="presentation">' + plural(more, 'more student') + ': keep typing to narrow it down</li>' : '')
@@ -3292,7 +3319,6 @@
   function setUpAddStudent() {
     $('add-tutor').innerHTML = staffList().map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === me.id ? ' selected' : '') + '>' + esc(p.full_name || p.email) + '</option>'; }).join('');
   }
-  $('add-student').addEventListener('toggle', function () { if (this.open && D && staff && !$('add-tutor').options.length) setUpAddStudent(); });
   $('add-subject').addEventListener('change', function () { $('add-price').value = PRICE[this.value] || ''; });
   $('add-student-form').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -3327,8 +3353,14 @@
     if (isStudent) {
       var email = form.querySelector('.parent-email').value.trim();
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say(form, 'That parent email doesn\'t look right.', 'error');
-      update.subjects = Array.prototype.map.call(form.querySelectorAll('.chips input:checked'), function (i) { return i.value; });
+      update.subjects = Array.prototype.map.call(form.querySelectorAll('.chips:not(.also-tutors) input:checked'), function (i) { return i.value; });
       update.tutor_id = form.querySelector('.tutor-select').value || null;
+      if (form.querySelector('.also-tutors')) {
+        // Taking the main tutor off a shared student makes the next one the main tutor
+        var also = Array.prototype.map.call(form.querySelectorAll('.also-tutors input:checked'), function (i) { return i.value; }).filter(function (x) { return x !== update.tutor_id; });
+        if (!update.tutor_id && also.length) update.tutor_id = also.shift();
+        update.also_tutors = also;
+      }
       update.parent_name = form.querySelector('.parent-name').value.trim();
       update.parent_email = email;
       update.parent_updates = form.querySelector('.parent-updates').checked && !!email;
@@ -3350,7 +3382,8 @@
       busy(form, false);
       return refresh().then(function () {
         var again = document.querySelector('.student-form[data-id="' + id + '"]');
-        if (again) say(again, 'Saved.', 'success');
+        var left = isStudent ? (D.lessons || []).filter(function (l) { return l.student_id === id && l.status === 'active' && teamOf(profileOf(id)).indexOf(l.tutor_id) < 0; })[0] : null;
+        if (again) say(again, 'Saved.' + (left ? ' Their weekly lesson is still with ' + firstName(nameOf(left.tutor_id)) + '. Press "Change" on it in Lessons to move it.' : ''), 'success');
       });
     }).catch(function (err) {
       busy(form, false);
