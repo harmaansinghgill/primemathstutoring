@@ -107,7 +107,7 @@ begin
   if s.id is null or s.cancelled_at is null then raise exception 'That cancellation wasn''t found.' using errcode = 'P0001'; end if;
   if not public.is_staff() and (s.student_id is distinct from auth.uid() or s.status <> 'to_check' or s.starts_at <= now()) then
     raise exception 'Please message your tutor about this lesson.' using errcode = 'P0001'; end if;
-  if s.charge_status is not null or s.charge_claimed_at is not null then
+  if coalesce(s.charge_status, 'free') <> 'free' or s.charge_claimed_at is not null then
     raise exception 'This lesson has already been charged. An admin can refund it instead.' using errcode = 'P0001'; end if;
   if s.starts_at > now() then
     delete from public.lesson_sessions where id = p_id; -- the register adds it again after the lesson

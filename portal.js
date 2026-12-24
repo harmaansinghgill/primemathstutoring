@@ -1798,7 +1798,7 @@
               return '<button type="button" class="btn btn-small' + (t === me.id ? '' : ' btn-ghost') + '" data-taught="' + esc(t) + '" data-id="' + id + '">' + (t === me.id ? 'I' : esc(firstName(nameOf(t)))) + ' taught it</button>'; }).join('')
             : '<button type="button" class="btn btn-small" data-mark="happened" data-id="' + id + '">Yes, it happened</button>') +
             '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(x.lesson_id) + '" data-date="' + ukKey(new Date(x.starts_at)) + '" data-starts="' + esc(x.starts_at) + '">No, it was cancelled</button>';
-        } else acts = (!x.charge_status && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
+        } else acts = ((!x.charge_status || x.charge_status === 'free') && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
             (admin && x.charge_status === 'paid' ? '<button type="button" class="text-button res-delete" data-pay-refund="' + esc(x.id) + '">Refund</button>' : '') +
             (admin && x.charge_status === 'failed' ? '<button type="button" class="text-button" data-pay-retry="' + esc(x.id) + '">Try again</button>' : '') +
             (x.charge_status === 'failed' ? '<button type="button" class="text-button" data-mark="cancelled" data-id="' + esc(x.id) + '">Don\'t charge</button>' : '');
