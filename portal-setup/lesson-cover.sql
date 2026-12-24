@@ -154,7 +154,7 @@ declare
   t uuid;
 begin
   if new.cancelled_at is not null and new.starts_at > now() and (tg_op = 'INSERT' or old.cancelled_at is null) then
-    for t in select distinct x from unnest(v_team || new.tutor_id) x where x is not null and x is distinct from auth.uid()
+    for t in select distinct x from unnest(v_team || new.tutor_id || v_usual) x where x is not null and x is distinct from auth.uid()
       and (x is distinct from v_usual or auth.uid() is distinct from new.student_id) loop
       perform public.notify(t, 'lesson_cancelled', v_name || '''s lesson on ' || public.lesson_when(new.starts_at) || ' is cancelled',
         'So you''re free then.', null, new.student_id, 'cancel-team:' || new.id || ':' || t || ':' || extract(epoch from new.cancelled_at)::bigint);
