@@ -238,8 +238,8 @@
       go(sectionFor[location.pathname.replace(/^\/+|\/+$/g, '')] || 'top', true);
     });
 
-    // Arriving at a section's address. GitHub sends /feedback and the like to the 404 page,
-    // which hands the section over here; older links with #reviews and so on still work too.
+    // Arriving at a section's address. /feedback and the like are small pages (feedback.html) that send people here,
+    // handing the section over; older links with #reviews and so on still work too.
     window.addEventListener('load', function () {
       var slug = null;
       try { slug = sessionStorage.getItem('pmt-section'); sessionStorage.removeItem('pmt-section'); } catch (err) {}
