@@ -273,7 +273,7 @@
       student_name: fields["Student's first name"] || '', parent_name: fields['Parent or guardian'] || '',
       email: fields.email || '', phone: fields.Phone || '', year_group: fields['Year group'] || '',
       subject: fields.Subject || '', exam_board: fields['Exam board'] || '',
-      grades: fields['Current and target grade'] || '', notes: fields['Anything else'] || ''
+      grades: fields['Current and target grade'] || '', notes: [fields['Also interested in'] ? 'Also interested in: ' + fields['Also interested in'] : '', fields['Anything else'] || ''].filter(Boolean).join('\n')
     } }).then(function (result) {
       // A copy to the inbox as well, so nothing is missed.
       sendToInbox(fields, { subject: 'Intro booked: ' + longWhen(when), when: longWhen(when) + ' (UK time)' }).catch(function () {});

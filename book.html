@@ -21,6 +21,11 @@
 
 <a class="skip" href="#main">Skip to content</a>
 
+<!-- Switch between the two websites. Delete the word "hidden" once the science website is live. -->
+<nav class="sister" aria-label="Our websites" hidden>
+  <div class="wrap"><a href="/" aria-current="true">Maths</a><a href="https://www.primesciencetutoring.co.uk/book">Science</a></div>
+</nav>
+
 <header class="site-header">
   <div class="wrap header-inner">
     <a class="brand" href="/" aria-label="Prime Maths Tutoring, home page">
@@ -158,6 +163,7 @@
           <label for="b-notes">Anything else we should know? <span class="optional">Optional</span></label>
           <textarea id="b-notes" name="Anything else" rows="3"></textarea>
         </div>
+        <label class="tick"><input type="checkbox" name="Also interested in" value="Science"> <span>We're interested in science too</span></label>
         <input type="checkbox" name="botcheck" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
             <button class="btn btn-block btn-big" type="submit" data-submit>Confirm my free intro call</button>
             <p class="form-reassure">Free, with no obligation. No payment details needed. <a href="/privacy">How we use your details</a>.</p>

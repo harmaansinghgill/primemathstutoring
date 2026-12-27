@@ -137,6 +137,14 @@ const server = http.createServer((q, r) => {
     ok('science homework subjects', await options('#hw-subject') === 'Biology,Chemistry,Physics,Combined Science', await options('#hw-subject'));
     await tabTo(p, 'lessons'); text = await p.locator('#t-lessons').innerText();
     ok('a tutor\'s diary shows both', /GCSE Maths/.test(text) || /GCSE Physics/.test(text));
+    await tabTo(p, 'intros');
+    const saved = () => p.evaluate(() => (window.__log.filter((l) => l[0] === 'upsert' && l[1] === 'tutor_settings').pop() || [])[2]);
+    await p.locator('.intro-settings').evaluate((f) => { f.closest('details').open = true; });
+    ok('intro calls start on maths only', await p.locator('[name=intro-area]:checked').evaluateAll((x) => x.map((i) => i.value).join()) === 'maths');
+    await p.locator('.intro-areas .tick', { hasText: 'Maths' }).click(); await p.click('.intro-settings [type=submit]');
+    ok('has to be maths, science or both', /Tick maths, science or both/.test(await p.locator('.intro-settings').innerText()) && !(await saved()));
+    await p.locator('.intro-areas .tick', { hasText: 'Science' }).click(); await picture(p, 'intro-settings'); await p.click('.intro-settings [type=submit]'); await p.waitForTimeout(200);
+    ok('saves which intro calls a tutor takes', ((await saved()) || {}).intro_areas + '' === 'science');
     await tabTo(p, 'marking'); ok('science marking', /Energy stores/.test(await p.locator('#t-marking').innerText()));
     await go(p, 'maths'); await tabTo(p, 'marking'); ok('not in maths', !/Energy stores/.test(await p.locator('#t-marking').innerText()));
     ok('maths homework subjects', await options('#hw-subject') === 'Maths,Further Maths');

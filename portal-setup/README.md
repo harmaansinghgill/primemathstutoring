@@ -303,6 +303,10 @@ Prime Maths Tutoring and Prime Science Tutoring share this one student area. Som
 - Links from the science website use `/portal?for=science`, so the login page has the science name and colours.
 - A library file belongs to science if its folder names a science (Biology, Chemistry, Physics or Science). Everything else is maths.
 
+**Intro calls**: both websites use the same diary, so a tutor can't be booked for maths and science at once. Each tutor ticks which calls they take in **Intro calls**, under **My intro settings**, and everyone starts on maths only. The science website shows no times until someone ticks Science. Run `intro-areas.sql` before this `portal.js` goes live, or saving those settings fails. `tests/intro-areas.sh` checks it.
+
+**Hopping between the websites**: the slim Maths and Science bar at the top of each page. On the maths pages it has the word `hidden` until the science website is live.
+
 This is only about what's on show. Who is *allowed* to see something is still decided by the database rules. `tests/subjects.js` checks it.
 
 ## Past papers

@@ -3073,6 +3073,9 @@
       var s = D.tutorSettings;
       return '<form class="intro-settings settings-form"><label class="intro-toggle"><input type="checkbox" id="is-takes"' + (s.takes_intros ? ' checked' : '') + '> ' +
         '<span><strong>Take intro calls</strong><span class="portal-muted portal-small">Untick to stop new bookings coming to you, for example on holiday.</span></span></label>' +
+        '<fieldset class="intro-areas"><legend>Which intro calls do you take?</legend>' + Object.keys(AREAS).map(function (a) {
+          return '<label class="tick"><input type="checkbox" name="intro-area" value="' + a + '"' + ((s.intro_areas || ['maths']).indexOf(a) >= 0 ? ' checked' : '') + '> <span>' + AREAS[a].name + '</span></label>';
+        }).join('') + '</fieldset>' +
         '<div class="field"><label for="is-link">Your Google Meet link for intro calls <span class="optional">Optional</span></label>' +
         '<input id="is-link" type="url" placeholder="https://meet.google.com/abc-defg-hij" value="' + esc(s.intro_meet_link || '') + '" data-keep="is-link">' +
         '<p class="portal-muted portal-small">' + (D.meet && D.meet.connected ? 'Google Meet is connected, so every call gets its own link automatically. This one is only a backup.' : 'Families see this straight after booking. Make one in Google Meet ("Create a meeting for later") and reuse it. Once Google is connected (Lessons tab), every call gets its own link automatically.') + '</p></div>' +
@@ -3206,8 +3209,11 @@
         e.preventDefault();
         var link = form.querySelector('#is-link').value.trim();
         if (link && !/^https:\/\/meet\.google\.com\/[a-z0-9\-]+(\?\S*)?$/i.test(link)) return say(form, 'That doesn\'t look like a Google Meet link. It should start https://meet.google.com/', 'error');
+        var takes = form.querySelector('#is-takes').checked;
+        var areas = Array.from(form.querySelectorAll('[name="intro-area"]:checked')).map(function (i) { return i.value; });
+        if (takes && !areas.length) return say(form, 'Tick maths, science or both.', 'error');
         say(form, 'Saving…');
-        client.from('tutor_settings').upsert({ tutor_id: me.id, takes_intros: form.querySelector('#is-takes').checked, intro_meet_link: link, updated_at: new Date().toISOString() })
+        client.from('tutor_settings').upsert({ tutor_id: me.id, takes_intros: takes, intro_areas: areas, intro_meet_link: link, updated_at: new Date().toISOString() })
           .select().single().then(check).then(function (row) { D.tutorSettings = row; say(form, 'Saved.', 'success'); })
           .catch(function (err) { say(form, friendly(err), 'error'); });
       }
