@@ -102,7 +102,7 @@ function compose(rows: Row[]): Email[] {
     if (forParent.length && p.parent_email) {
       const child = first(p.full_name) || 'your child';
       const pItems = forParent.map((r) => ({ title: r.title, body: r.body, url: `${SITE}/portal` }));
-      const pHeading = `An update on ${child}'s maths`;
+      const pHeading = `An update on ${child}'s homework`;
       const pIntro = `Hi${p.parent_name ? ' ' + first(p.parent_name) : ''}, here's the latest on ${child}'s homework with Prime Maths Tutoring.`;
       const pFooter = `You're getting this because ${esc(child)}'s tutor added you for updates. To stop them, reply to this email and let us know.`;
       emails.push({ to: p.parent_email, subject: pHeading, html: layout(pHeading, pIntro, pItems, pFooter), text: plain(pHeading, pIntro, pItems, pFooter), ids: [] });

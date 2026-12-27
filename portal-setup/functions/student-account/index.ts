@@ -68,6 +68,11 @@ function tempPassword() {
 // What the booking form's subject means for the student's card.
 function fromSubject(subject: string): { subjects: string[]; pence: number | null; level: string } {
   const s = (subject || '').toLowerCase();
+  for (const x of ['biology', 'chemistry', 'physics', 'combined science']) {
+    if (!s.includes(x)) continue;
+    const a = s.includes('a-level');
+    return { subjects: [x === 'combined science' ? 'science' : x], pence: a ? 3000 : 2500, level: a ? 'A level' : 'GCSE' };
+  }
   if (s.includes('further') && s.includes('a-level')) return { subjects: ['maths', 'further-maths'], pence: 3500, level: 'A level' };
   if (s.includes('further')) return { subjects: ['maths', 'further-maths'], pence: 2500, level: 'GCSE' };
   if (s.includes('a-level')) return { subjects: ['maths'], pence: 3000, level: 'A level' };

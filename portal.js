@@ -10,7 +10,10 @@
   var SUBJECTS = [
     { id: 'maths', name: 'Maths' },
     { id: 'further-maths', name: 'Further Maths' },
-    { id: 'science', name: 'Science' },
+    { id: 'biology', name: 'Biology' },
+    { id: 'chemistry', name: 'Chemistry' },
+    { id: 'physics', name: 'Physics' },
+    { id: 'science', name: 'Combined Science' },
   ];
   var BUCKET = 'portal';
 
@@ -1280,13 +1283,22 @@
     function filesFor(key) { return rows().filter(function (r) { return r.id === key || r.folder === key; }); }
     function reloadBank() { bank = null; return refresh(); }
 
+    // 'GCSE/GCSE Physics/P1 Energy' is physics. Anything that doesn't name a science is maths. Only the course part of
+    // the path counts, so a maths lesson called "Physics problems" is still maths.
+    function folderSubject(folder) {
+      var course = (folder || '').split('/').slice(0, 2).join(' ').toLowerCase();
+      var s = SUBJECTS.filter(function (x) { return ['maths', 'further-maths'].indexOf(x.id) < 0 && course.indexOf(x.name.toLowerCase()) >= 0; })[0];
+      return s ? s.id : 'maths';
+    }
+
     function share(box) {
       var key = box.closest('.bank-row').dataset.bankKey, f = by(rows(), 'id', box.dataset.bankShare)[0], p = profileOf(box.dataset.student);
       var name = firstName(p.full_name || p.email), what = f.kind === 'other' || by(filesFor(key), 'kind', f.kind).length > 1 ? f.title : KIND[f.kind];
       box.disabled = true;
-      // Students see files for their subjects. Lessons are maths; anyone without maths on their card still gets it as "All subjects".
+      // Students see files for their subjects. If the lesson's subject isn't on their card, they still get it as "All subjects".
+      var subject = folderSubject(f.folder);
       (box.checked
-        ? client.from('resources').insert({ library_id: f.id, student_id: p.id, title: f.title, folder: 'Lessons' + (f.folder ? '/' + leaf(f.folder) : ''), subject: (p.subjects || []).indexOf('maths') >= 0 ? 'maths' : 'all' })
+        ? client.from('resources').insert({ library_id: f.id, student_id: p.id, title: f.title, folder: 'Lessons' + (f.folder ? '/' + leaf(f.folder) : ''), subject: (p.subjects || []).indexOf(subject) >= 0 ? subject : 'all' })
         : client.from('resources').delete().eq('library_id', f.id).eq('student_id', p.id)
       ).then(check).then(function () {
         say2(key, box.checked ? what + ' shared with ' + name + '.' : what + ' taken back from ' + name + '.', 'success');
@@ -1596,7 +1608,7 @@
                 '<input id="pemail-' + id + '" type="email" class="parent-email" data-keep="pemail-' + id + '" value="' + esc(p.parent_email || '') + '" placeholder="parent@example.com"></div></div>' +
               '<div class="field-row"><div class="field"><label for="rate-' + id + '">Price per hour (£)</label>' +
                 '<input id="rate-' + id + '" class="rate-input" type="number" inputmode="decimal" min="0" max="1000" step="0.5" data-keep="rate-' + id + '" value="' + (p.hourly_rate_pence ? (p.hourly_rate_pence / 100) : '') + '" placeholder="25">' +
-                '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 Further Maths, £32.50 intensive.</p></div>' +
+                '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 A level Further Maths, £32.50 intensive.</p></div>' +
               '<div class="field"><label>Payments</label><p class="portal-static">' + (bill && bill.status === 'active' ? '&#10003; ' + esc(bill.method_label) : 'Not set up yet') + '</p>' +
                 '<button type="button" class="text-button" data-pay-link="' + id + '">' + (bill && bill.status === 'active' ? 'Get a link to change it' : 'Get a set-up link for the parent') + '</button><div class="pay-link-box"></div></div></div>' +
               '<div class="field"><label for="free-' + id + '">Free lessons owed</label>' +
@@ -1944,7 +1956,7 @@
           if (setup) { location.href = r.url; return; }
           btn.disabled = false;
           if (box) say(box, '');
-          var text = 'Could you set up payments for my maths lessons? It\'s Stripe\'s secure page, and lessons are then paid automatically after each one: ' + r.url;
+          var text = 'Could you set up payments for my lessons? It\'s Stripe\'s secure page, and lessons are then paid automatically after each one: ' + r.url;
           if (navigator.share) navigator.share({ title: 'Prime Maths Tutoring payments', text: text }).catch(function () { /* closed */ });
           else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
         }).catch(function (err) { btn.disabled = false; if (box) say(box, friendly(err), 'error'); else alert(friendly(err)); });
@@ -3545,7 +3557,8 @@
   });
 
   // Add a student who didn't book through the website: makes their login and fills in their card
-  var PRICE = { 'KS3 Maths': 25, 'GCSE Maths': 25, 'GCSE Further Maths': 25, 'A-level Maths': 30, 'A-level Further Maths': 35 };
+  var PRICE = { 'KS3 Maths': 25, 'GCSE Maths': 25, 'GCSE Further Maths': 25, 'A-level Maths': 30, 'A-level Further Maths': 35,
+    'GCSE Biology': 25, 'GCSE Chemistry': 25, 'GCSE Physics': 25, 'GCSE Combined Science': 25, 'A-level Physics': 30 };
   function setUpAddStudent() {
     $('add-tutor').innerHTML = staffList().map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === me.id ? ' selected' : '') + '>' + esc(p.full_name || p.email) + '</option>'; }).join('');
   }
