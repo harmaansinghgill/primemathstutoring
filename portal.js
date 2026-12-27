@@ -11,7 +11,7 @@
   // its own yet, so it uses this one: put its address here once it's live, like 'https://www.example.co.uk/'.
   var AREAS = {
     maths: { name: 'Maths', brand: 'Prime Maths Tutoring', about: 'Maths and Further Maths', site: '/' },
-    science: { name: 'Science', brand: 'Prime Science Tutoring', about: 'Biology, Chemistry and Physics', site: '/' },
+    science: { name: 'Science', brand: 'Prime Science Tutoring', about: 'Biology, Chemistry and Physics', site: 'https://www.primesciencetutoring.co.uk/' },
   };
   var SUBJECTS = [
     { id: 'maths', name: 'Maths', area: 'maths' },
