@@ -1,9 +1,11 @@
 // Retakes the student area pictures used on the website. Run from the repository, with Playwright and Python's Pillow installed:
 //   node portal-setup/screenshots/take.js
+// For the science website's pictures, say where they should go:
+//   node portal-setup/screenshots/take.js science <folder>
 // It opens the real portal.html with the made-up student in demo.js, so the pictures always match the live design.
 const { chromium } = require('playwright'), { execFileSync } = require('child_process');
 const fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
-const ROOT = path.join(__dirname, '..', '..'), OUT = path.join(ROOT, 'images', 'student-area'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shots-'));
+const ROOT = path.join(__dirname, '..', '..'), SCIENCE = process.argv[2] === 'science', OUT = SCIENCE ? path.resolve(process.argv[3]) : path.join(ROOT, 'images', 'student-area'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shots-'));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' };
 const server = http.createServer((q, r) => {
   let p = q.url.split('?')[0]; if (p === '/portal') p = '/portal.html';
@@ -15,7 +17,7 @@ const server = http.createServer((q, r) => {
     const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, timezoneId: 'Europe/London', locale: 'en-GB' })).newPage();
     page.on('pageerror', (e) => { console.error('PAGE ERROR', e.message); process.exitCode = 1; });
     await page.clock.setFixedTime(new Date('2027-01-15T16:20:00Z'));
-    await page.goto(`http://localhost:${server.address().port}/portal`);
+    await page.goto(`http://localhost:${server.address().port}/portal${SCIENCE ? '?for=science' : ''}`);
     await page.waitForSelector('.next-lesson');
     if (tab) await page.click(`#student-tabs [data-tab=${tab}]`);
     await page.addStyleTag({ content: '.site-header{position:static!important} *{animation:none!important;transition:none!important}' });

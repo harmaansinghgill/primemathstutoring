@@ -1521,9 +1521,9 @@ html[data-area="science"] {
 .area-card:hover, .area-card:focus-visible { border-color: var(--tint); transform: translateY(-2px); }
 .area-card:focus-visible { outline-color: var(--tint); }
 .area-art .logo-mark { width: 4.5rem; height: 4.5rem; display: block; }
-.area-text { display: grid; gap: 0.15rem; }
-.area-text strong { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
-.area-text span, .area-facts { color: #A9ADB5; font-size: 0.9375rem; }
+.area-card .area-text { gap: 0.15rem; }
+.area-card .area-text strong { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.area-card .area-text span, .area-facts { color: #A9ADB5; font-size: 0.9375rem; }
 .area-facts { display: grid; gap: 0.1rem; align-self: end; }
 @media (max-width: 34rem) { .area-switch { float: none; margin-bottom: 1rem; } .area-card { min-height: 0; padding: 1.35rem; } .area-art .logo-mark { width: 3.4rem; height: 3.4rem; } }
 @media (prefers-reduced-motion: reduce) { .area-card { transition: none; } .area-card:hover { transform: none; } }

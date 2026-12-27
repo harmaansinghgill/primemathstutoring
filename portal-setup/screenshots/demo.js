@@ -33,6 +33,21 @@
     business_settings: [{ late_cancel_percent: 100 }],
     resources: [],
   };
+  // For the science website (take.js science): the same week, but physics
+  if (/for=science/.test(location.search)) {
+    var swap = [['"maths"', '"physics"'], ['"subject":"Maths"', '"subject":"GCSE Physics"'],
+      ['Trigonometry in right-angled triangles', 'Speed, acceleration and braking'], ['Trigonometry homework.pdf', 'Speed and acceleration homework.pdf'],
+      ['Quadratic graphs and turning points', 'Resistance and I-V graphs'], ['Quadratic graphs homework.pdf', 'Resistance homework.pdf'],
+      ['Your turning points were all right, and you explained how you got them.', 'Your I-V graphs were all right, and you explained why the lamp\'s one curves.'],
+      ['you halved the 8 but forgot to square it. Have another go at that one', 'the current was in milliamps, so change it to amps before you use V = IR. Have another go at that one'],
+      ['How do I know if it\'s sin or cos?', 'How do I know which equation to use?'],
+      ['Label the sides first: opposite, adjacent and hypotenuse. Then see which two the question is about. If it\'s adjacent and hypotenuse, it\'s cos.', 'Write down what you\'re given and what you want. If you\'re given a distance but no time, it\'s v² - u² = 2as.'],
+      ['It was cos. I got 7.4 cm', 'I got 12 m/s'], ['from Harmaan', 'from Alex']];
+    var text = JSON.stringify(T);
+    swap.forEach(function (x) { text = text.split(x[0]).join(x[1]); });
+    T = JSON.parse(text);
+  }
+  var TUTOR = /for=science/.test(location.search) ? 'Alex' : 'Harmaan';
   function query(t) {
     var one = false, q = {};
     ['select', 'order', 'limit', 'range', 'eq', 'gte', 'lte', 'in', 'is', 'neq', 'update', 'insert', 'upsert', 'delete'].forEach(function (k) { q[k] = function () { return q; }; });
@@ -43,7 +58,7 @@
   var chan = { on: function () { return chan; }, subscribe: function () { return chan; } };
   window.supabase = { createClient: function () { return {
     from: query,
-    rpc: function (n) { return Promise.resolve({ data: n === 'staff_names' ? [{ id: 't', full_name: 'Harmaan' }] : null, error: null }); },
+    rpc: function (n) { return Promise.resolve({ data: n === 'staff_names' ? [{ id: 't', full_name: TUTOR }] : null, error: null }); },
     auth: { onAuthStateChange: function () {}, getSession: function () { return Promise.resolve({ data: { session: {} } }); }, getUser: function () { return Promise.resolve({ data: { user: { id: 's' } } }); }, signOut: function () {} },
     functions: { invoke: function () { return Promise.resolve({ data: { mode: 'live' }, error: null }); } },
     storage: { from: function () { return { createSignedUrl: function () { return Promise.resolve({ data: { signedUrl: '#' } }); } }; } },
