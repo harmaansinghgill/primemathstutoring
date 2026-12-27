@@ -1494,3 +1494,36 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
   .exam-dates li { grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: 0.75rem; align-items: center; padding: 0.6rem 0.8rem; }
   .exam-days { grid-row: span 2; font-size: 1.2rem; }
 }
+
+/* ---- Maths and science in the student area ----
+   Science has its own colours, so it's always clear which half you're in. */
+html[data-area="science"] {
+  --paper: #070A12; --paper-2: #0C111C; --ink-2: #A3ACBD; --line: #212A3B; --grid: #0F1522;
+  --brand: #63DCCB; --brand-hover: #8BE9DC; --on-brand: #04110F; --highlight: #63DCCB; --on-highlight: #04110F;
+  --band: #0D1320; --on-band-2: #A3ACBD; --card: #0E1420; --card-bar: #141C2B;
+  --logo-prime: #F2B84B; --logo-dot: #33405A; --logo-line: #63DCCB;
+}
+.logo-mark .c { fill: var(--logo-line); }
+.logo-science .s { stroke-linecap: round; }
+.area-switch { float: right; display: inline-flex; gap: 0.2rem; padding: 0.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
+.area-switch button { background: none; border: 0; border-radius: 999px; padding: 0.4rem 1rem; font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.area-switch button:hover { color: var(--ink); }
+.area-switch button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
+.area-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.25rem; }
+.area-card {
+  --logo-line: #E8AE4A; --logo-prime: #6E8BFF; --logo-dot: #2A2A2F; --tint: #E8AE4A;
+  display: grid; gap: 1.1rem; justify-items: start; text-align: left; padding: 1.75rem; min-height: 17rem; grid-template-rows: auto auto 1fr;
+  background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--tint) 14%, transparent), transparent 60%), #141416;
+  border: 1px solid #2A2A2F; border-radius: 20px; font: inherit; color: #F4F4F2; cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.area-card[data-area-go="science"] { --logo-line: #63DCCB; --logo-prime: #F2B84B; --logo-dot: #33405A; --tint: #63DCCB; background-color: #0C121D; border-color: #212A3B; }
+.area-card:hover, .area-card:focus-visible { border-color: var(--tint); transform: translateY(-2px); }
+.area-card:focus-visible { outline-color: var(--tint); }
+.area-art .logo-mark { width: 4.5rem; height: 4.5rem; display: block; }
+.area-text { display: grid; gap: 0.15rem; }
+.area-text strong { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.area-text span, .area-facts { color: #A9ADB5; font-size: 0.9375rem; }
+.area-facts { display: grid; gap: 0.1rem; align-self: end; }
+@media (max-width: 34rem) { .area-switch { float: none; margin-bottom: 1rem; } .area-card { min-height: 0; padding: 1.35rem; } .area-art .logo-mark { width: 3.4rem; height: 3.4rem; } }
+@media (prefers-reduced-motion: reduce) { .area-card { transition: none; } .area-card:hover { transform: none; } }

@@ -46,7 +46,7 @@ function link(r: Row) {
   return `${SITE}/portal`;
 }
 
-function layout(heading: string, intro: string, items: Item[], footer: string) {
+function layout(heading: string, intro: string, items: Item[], footer: string, brand = 'Prime Maths Tutoring') {
   const blocks = items.map((it) => `
         <tr><td style="padding:0 0 14px 0;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E4E4E7;border-radius:10px;">
@@ -66,7 +66,7 @@ function layout(heading: string, intro: string, items: Item[], footer: string) {
         <tr><td style="background:#0A0A0B;border-radius:12px 12px 0 0;padding:16px 20px;">
           <table role="presentation" cellpadding="0" cellspacing="0"><tr>
             <td style="padding-right:12px;"><img src="${SITE}/images/logo-on-dark.png" width="40" height="40" alt="" style="display:block;border:0;"></td>
-            <td style="color:#F4F4F2;font-size:17px;font-weight:600;">Prime Maths Tutoring</td>
+            <td style="color:#F4F4F2;font-size:17px;font-weight:600;">${brand}</td>
           </tr></table>
         </td></tr>
         <tr><td style="background:#FFFFFF;border-radius:0 0 12px 12px;padding:24px 20px 10px 20px;">
@@ -85,34 +85,38 @@ function plain(heading: string, intro: string, items: Item[], footer: string) {
   return [heading, '', intro, '', ...items.flatMap((it) => [it.title, it.body, it.url, '']), footer.replace(/<[^>]+>/g, '')].filter((l) => l !== undefined).join('\n');
 }
 
-function compose(rows: Row[]): Email[] {
+// science: the people who only do science, so their emails say Prime Science Tutoring
+function compose(rows: Row[], science: Set<string>): Email[] {
   const emails: Email[] = [];
   const byUser = new Map<string, Row[]>();
   for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) || []), r]);
   for (const list of byUser.values()) {
     const p = list[0];
+    const brand = science.has(p.user_id) ? 'Prime Science Tutoring' : 'Prime Maths Tutoring';
     const items = list.map((r) => ({ title: r.title, body: r.body, url: link(r) }));
     const heading = items.length === 1 ? items[0].title : `${items.length} updates in your student area`;
     const intro = `Hi ${first(p.full_name) || 'there'}, here's what's new.`;
-    const footer = `You're getting this because you have an account in the Prime Maths Tutoring student area. ` +
+    const footer = `You're getting this because you have an account in the ${brand} student area. ` +
       `<a href="${SITE}/portal?go=settings" style="color:#71717A;">Choose which emails you get</a>.`;
-    emails.push({ to: p.email, subject: heading, html: layout(heading, intro, items, footer), text: plain(heading, intro, items, footer), ids: list.map((r) => r.id) });
+    emails.push({ to: p.email, subject: heading, html: layout(heading, intro, items, footer, brand), text: plain(heading, intro, items, footer), ids: list.map((r) => r.id) });
 
     const forParent = list.filter((r) => r.parent_copy);
     if (forParent.length && p.parent_email) {
       const child = first(p.full_name) || 'your child';
       const pItems = forParent.map((r) => ({ title: r.title, body: r.body, url: `${SITE}/portal` }));
       const pHeading = `An update on ${child}'s homework`;
-      const pIntro = `Hi${p.parent_name ? ' ' + first(p.parent_name) : ''}, here's the latest on ${child}'s homework with Prime Maths Tutoring.`;
+      const pIntro = `Hi${p.parent_name ? ' ' + first(p.parent_name) : ''}, here's the latest on ${child}'s homework with ${brand}.`;
       const pFooter = `You're getting this because ${esc(child)}'s tutor added you for updates. To stop them, reply to this email and let us know.`;
-      emails.push({ to: p.parent_email, subject: pHeading, html: layout(pHeading, pIntro, pItems, pFooter), text: plain(pHeading, pIntro, pItems, pFooter), ids: [] });
+      emails.push({ to: p.parent_email, subject: pHeading, html: layout(pHeading, pIntro, pItems, pFooter, brand), text: plain(pHeading, pIntro, pItems, pFooter), ids: [] });
     }
   }
   return emails;
 }
 
 // ---- Intro call emails to families ------------------------------------------------------------------
-type Intro = { id: string; kind: 'confirm' | 'day' | 'hour'; starts_at: Date; student_name: string; parent_name: string; email: string; meet_link: string; tutor_name: string };
+// Science lessons and calls go out as Prime Science Tutoring; everything else is Prime Maths Tutoring.
+const brandOf = (subject: string | null | undefined) => /biology|chemistry|physics|science/i.test(subject || '') ? 'Prime Science Tutoring' : 'Prime Maths Tutoring';
+type Intro = { id: string; kind: 'confirm' | 'day' | 'hour'; starts_at: Date; student_name: string; parent_name: string; email: string; meet_link: string; tutor_name: string; subject: string };
 const TZ = 'Europe/London';
 
 // Claims every intro email that is due now and marks it as sent, so it can only ever go once.
@@ -136,7 +140,7 @@ function claimIntros() {
         email_day_at = case when d.kind in ('day', 'hour') then coalesce(b.email_day_at, now()) else b.email_day_at end,
         email_hour_at = case when d.kind = 'hour' then now() else b.email_hour_at end
       from due d where d.id = b.id and d.kind is not null
-      returning b.id, d.kind, b.starts_at, b.student_name, b.parent_name, b.email, b.meet_link, b.tutor_id
+      returning b.id, d.kind, b.starts_at, b.student_name, b.parent_name, b.email, b.meet_link, b.tutor_id, b.subject
     )
     select m.*, coalesce(p.full_name, '') as tutor_name from marked m left join public.profiles p on p.id = m.tutor_id` as unknown as Promise<Intro[]>;
 }
@@ -160,11 +164,12 @@ function introEmail(b: Intro): Email {
     : { title: `${at.date}, ${at.time} (UK time)`, body: 'We\'ll send you the Google Meet link before the call.', url: '' };
   const tomorrow = ukParts(new Date(Date.now() + 86400000)).key === at.key;
   const day = tomorrow ? 'tomorrow' : `on ${at.weekday}`;
+  const brand = brandOf(b.subject);
   let subject: string, heading: string, intro: string, footer: string;
   if (b.kind === 'confirm') {
     subject = `Booked: ${child}'s free intro call, ${at.date} at ${at.time}`;
     heading = 'You\'re booked in';
-    intro = `${hi}, thanks for booking a free intro call for ${child} with ${tutor} from Prime Maths Tutoring. It's a relaxed 20 to 30 minutes on Google Meet: ${tutor} will get to know ${child}, try a couple of questions together and suggest a plan.`;
+    intro = `${hi}, thanks for booking a free intro call for ${child} with ${tutor} from ${brandOf(b.subject)}. It's a relaxed 20 to 30 minutes on Google Meet: ${tutor} will get to know ${child}, try a couple of questions together and suggest a plan.`;
     join.body = (join.body ? join.body + ' ' : '') + 'Please join from a laptop or tablet if you can, with a pen and paper ready.';
     footer = `You'll also get a Google Calendar invitation. Please click <strong>Yes</strong> on it so we know you're coming.<br>Can't make this time? Just reply to this email and we'll find another.`;
   } else if (b.kind === 'day') {
@@ -180,8 +185,8 @@ function introEmail(b: Intro): Email {
     join.body = (join.body ? join.body + ' ' : '') + 'Click the button a minute or two before. If Google Meet asks, allow your camera and microphone.';
     footer = 'Running late, or can\'t make it? Just reply to this email and let us know.';
   }
-  footer += '<br>Prime Maths Tutoring &middot; <a href="https://www.primemathstutoring.co.uk" style="color:#71717A;">primemathstutoring.co.uk</a>';
-  return { to: b.email, subject, html: layout(heading, intro, [join], footer), text: plain(heading, intro, [join], footer.replace(/<br>/g, '\n').replace(/&middot;/g, '·')), ids: [] };
+  footer += '<br>' + brand + ' &middot; <a href="https://www.primemathstutoring.co.uk" style="color:#71717A;">primemathstutoring.co.uk</a>';
+  return { to: b.email, subject, html: layout(heading, intro, [join], footer, brand), text: plain(heading, intro, [join], footer.replace(/<br>/g, '\n').replace(/&middot;/g, '·')), ids: [] };
 }
 
 async function sendOne(key: string, e: Email) {
@@ -222,7 +227,9 @@ Deno.serve(async (req) => {
   const rows = (await sql`select * from public.claim_emails(${dry ? '0 seconds' : '1 minute'}::interval)`) as unknown as Row[];
   if (!rows.length) return json({ emails: 0, ...intros });
   const ids = rows.map((r) => r.id);
-  const emails = compose(rows);
+  const people = await sql`select id from public.profiles where id = any(${idList([...new Set(rows.map((r) => r.user_id))])}::uuid[])
+    and cardinality(subjects) > 0 and subjects <@ array['biology', 'chemistry', 'physics', 'science']`;
+  const emails = compose(rows, new Set(people.map((x) => x.id as string)));
 
   // A test run: show what would be sent, and leave everything waiting.
   if (dry) {

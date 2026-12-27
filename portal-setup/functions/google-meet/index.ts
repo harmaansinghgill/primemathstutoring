@@ -177,8 +177,10 @@ const people = (...emails: (string | null | undefined)[]) =>
   [...new Set(emails.map((e) => (e || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].map((email) => ({ email }));
 
 // ---- Intro calls -----------------------------------------------------------------------------------
-const introDescription = (tutorFirst: string) =>
-  `Your free 20 to 30 minute intro call with ${tutorFirst} from Prime Maths Tutoring.\n\n` +
+// Science lessons and calls go out as Prime Science Tutoring; everything else is Prime Maths Tutoring.
+const brandOf = (subject: string | null | undefined) => /biology|chemistry|physics|science/i.test(subject || '') ? 'Prime Science Tutoring' : 'Prime Maths Tutoring';
+const introDescription = (tutorFirst: string, subject: string) =>
+  `Your free 20 to 30 minute intro call with ${tutorFirst} from ${brandOf(subject)}.\n\n` +
   `Please click Yes on this invitation so we know you're coming.\n\n` +
   `Join with the Google Meet link in this invitation, from a laptop or tablet if you can, with a pen and paper ready.\n\n` +
   `Can't make it? Email hello@primemathstutoring.co.uk and we'll find another time.`;
@@ -186,8 +188,8 @@ const introDescription = (tutorFirst: string) =>
 async function introEvent(g: Host, b: any) {
   const tutorFirst = first(b.tutor_name) || 'your tutor';
   const ev = await createWithMeet(g, {
-    summary: `Free intro call: ${first(b.student_name) || 'new student'} with Prime Maths Tutoring`,
-    description: introDescription(tutorFirst),
+    summary: `Free intro call: ${first(b.student_name) || 'new student'} with ${brandOf(b.subject)}`,
+    description: introDescription(tutorFirst, b.subject),
     start: { dateTime: new Date(b.starts_at).toISOString(), timeZone: TZ },
     end: { dateTime: new Date(b.ends_at).toISOString(), timeZone: TZ },
     attendees: people(b.email, tutorGuest(g, b.tutor_id, b.tutor_email)),
@@ -216,7 +218,7 @@ async function moveIntro(hosts: Hosts, b: any) {
   const kept = (ev?.attendees || []).filter((a: any) => (a.email || '').toLowerCase() === family);
   const attendees = [...kept, ...people(kept.length ? null : b.email, tutorGuest(g, b.tutor_id, b.tutor_email))];
   await gcal(g, 'PATCH', path + '?sendUpdates=all', {
-    description: introDescription(first(b.tutor_name) || 'your tutor'),
+    description: introDescription(first(b.tutor_name) || 'your tutor', b.subject),
     attendees,
   });
   await sql`update public.intro_bookings set calendar_tutor_id = ${b.tutor_id}, meet_error = null where id = ${b.id}`;
@@ -269,7 +271,7 @@ async function syncLesson(hosts: Hosts, l: any) {
   const t = localTimes(date, String(l.start_time).slice(0, 5), l.minutes);
   const subject = l.subject ? `${l.subject} lesson` : 'Maths lesson';
   const body = {
-    summary: `${subject}: ${first(l.student_name)} with ${first(l.tutor_name)} (Prime Maths Tutoring)`,
+    summary: `${subject}: ${first(l.student_name)} with ${first(l.tutor_name)} (${brandOf(l.subject)})`,
     description: `Your weekly one-to-one lesson with ${first(l.tutor_name)}.\n\nJoin with the Google Meet link in this invitation. It's the same link every week.\n\n` +
       `Homework, slides and messages: ${SITE}/portal\nNeed to change the time? Message your tutor in the student area.`,
     start: { dateTime: t.start, timeZone: TZ },

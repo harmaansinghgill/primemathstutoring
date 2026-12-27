@@ -1,4 +1,4 @@
-// Prime Maths Tutoring student area.
+// The student area for Prime Maths Tutoring and Prime Science Tutoring: one login, with maths and science kept apart.
 // Homework, hand-ins, self-marking, marking, messages, notifications and resources, all stored in Supabase.
 // Setup steps are in portal-setup/README.md.
 (function () {
@@ -7,14 +7,23 @@
   var SUPABASE_URL = 'https://ebakrrsdpwuhcdouiyep.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_Cphe2mLKw0igMh6O4Iqang_aR4lArXg';
 
+  // The two halves of the student area. site: where its logo and "Back to the site" go. Science has no website of
+  // its own yet, so it uses this one: put its address here once it's live, like 'https://www.example.co.uk/'.
+  var AREAS = {
+    maths: { name: 'Maths', brand: 'Prime Maths Tutoring', about: 'Maths and Further Maths', site: '/' },
+    science: { name: 'Science', brand: 'Prime Science Tutoring', about: 'Biology, Chemistry and Physics', site: '/' },
+  };
   var SUBJECTS = [
-    { id: 'maths', name: 'Maths' },
-    { id: 'further-maths', name: 'Further Maths' },
-    { id: 'biology', name: 'Biology' },
-    { id: 'chemistry', name: 'Chemistry' },
-    { id: 'physics', name: 'Physics' },
-    { id: 'science', name: 'Combined Science' },
+    { id: 'maths', name: 'Maths', area: 'maths' },
+    { id: 'further-maths', name: 'Further Maths', area: 'maths' },
+    { id: 'biology', name: 'Biology', area: 'science' },
+    { id: 'chemistry', name: 'Chemistry', area: 'science' },
+    { id: 'physics', name: 'Physics', area: 'science' },
+    { id: 'science', name: 'Combined Science', area: 'science' },
   ];
+  // Words like 'GCSE Physics', from a lesson or a booking. Anything that isn't a science is maths.
+  function areaOfText(text) { return /biology|chemistry|physics|science/i.test(text || '') ? 'science' : 'maths'; }
+  function brandOf(text) { return AREAS[areaOfText(text)].brand; }
   var BUCKET = 'portal';
 
   // --- Small helpers ------------------------------------------------------------------------------
@@ -88,7 +97,7 @@
   function check(res) { if (res.error) throw res.error; return res.data; }
 
   // Views: only one is shown at a time.
-  var VIEWS = ['loading', 'setup', 'login', 'forgot', 'password', 'student', 'staff'];
+  var VIEWS = ['loading', 'setup', 'login', 'forgot', 'password', 'choose', 'student', 'staff'];
   function show(view) {
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== view; });
     window.scrollTo(0, 0);
@@ -100,6 +109,9 @@
 
   // A link from an invite or password reset email lands here with this in the address.
   var arrivedFor = new URLSearchParams(location.hash.slice(1)).get('type');
+  // The science website's "Log in" links here with ?for=science, so the page you log in on matches the site you came from.
+  var area = new URLSearchParams(location.search).get('for') === 'science' ? 'science' : 'maths';
+  dress(area);
   // A link from a notification email, e.g. /portal?go=homework&hw=...
   var deepLink = (function () {
     var q = new URLSearchParams(location.search);
@@ -110,14 +122,15 @@
   var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   var me = null;          // the logged-in person's profile
   var staff = false;      // tutors and admins
-  var D = null;           // everything loaded for this person
+  var D = null;           // everything loaded for this person, for the half they're in (maths or science)
+  var ALL = null;         // the parts of it that belong to one half or the other, from both
   var tab = 'homework';
   var passwordReturn = null;
   var live = null, poll = null;
 
   client.auth.onAuthStateChange(function (event) {
     if (event === 'PASSWORD_RECOVERY') { passwordReturn = null; show('password'); }
-    if (event === 'SIGNED_OUT') { stopLive(); me = null; D = null; bank = null; setAccount(null); show('login'); }
+    if (event === 'SIGNED_OUT') { stopLive(); me = null; D = null; ALL = null; bank = null; remember(null); setAccount(null); show('login'); }
   });
 
   client.auth.getSession().then(function (res) {
@@ -156,15 +169,99 @@
       if (staff) setUpStaffForms();
       return load();
     }).then(function () {
-      show(staff ? 'staff' : 'student');
       startLive();
-      if (deepLink) { var link = deepLink; deepLink = null; goTo(link); }
-      else openTab(tab);
+      var mine = myAreas(), link = deepLink, last = remembered();
+      deepLink = null;
+      if (mine.length > 1 && !link && mine.indexOf(last) < 0) return choose();
+      go(mine.indexOf(last) >= 0 ? last : mine[0], link);
     }).catch(function (e) {
       show('login');
       say($('login-form'), friendly(e), 'error');
     });
   }
+
+  // --- Maths or science ---------------------------------------------------------------------------
+  // Homework, resources, past papers, a student's lessons and the tutor library are split into two halves. Messages, payments,
+  // notifications and a tutor's own diary are shared. This is about keeping things tidy: what each person is
+  // allowed to see is decided by the rules in portal-setup/*.sql.
+  function dress(a) {
+    document.documentElement.dataset.area = a;
+    document.title = 'Student Area | ' + AREAS[a].brand;
+    document.querySelectorAll('[data-brand]').forEach(function (el) { el.toggleAttribute('hidden', el.dataset.brand !== a); });
+    document.querySelectorAll('[data-site]').forEach(function (el) { el.href = AREAS[a].site + el.dataset.site; });
+    document.querySelector('.site-header .brand').setAttribute('aria-label', AREAS[a].brand + ', home page');
+  }
+  // Kept until the tab is closed, so refreshing the page doesn't ask again
+  function remember(a) { try { if (a) sessionStorage.setItem('pmt-area', a); else sessionStorage.removeItem('pmt-area'); } catch (e) { /* private browsing */ } }
+  function remembered() { try { return sessionStorage.getItem('pmt-area'); } catch (e) { return null; } }
+  function areaOfSubject(id) { var s = by(SUBJECTS, 'id', id)[0]; return s ? s.area : 'maths'; }
+  function areaOfFolder(folder) { return areaOfText((folder || '').split('/').slice(0, 2).join(' ')); }
+  function inArea(subject, a) { return subject === 'all' || areaOfSubject(subject) === (a || area); }
+  // A student with no subjects ticked yet shows in both halves, so nobody goes missing
+  function takesArea(p) { return !(p.subjects || []).length || p.subjects.some(function (s) { return areaOfSubject(s) === area; }); }
+  function areaSubjects() { return by(SUBJECTS, 'area', area); }
+
+  // Which halves someone has. Admins have both. Everyone else goes by the subjects on their card, plus any lessons they have.
+  function myAreas() {
+    var ids = Object.keys(AREAS);
+    if (me.role === 'admin') return ids;
+    var has = {};
+    (me.subjects || []).forEach(function (s) { has[areaOfSubject(s)] = true; });
+    ALL.lessons.forEach(function (l) { if (l.status === 'active' && (staff ? l.tutor_id === me.id : l.student_id === me.id)) has[areaOfText(l.subject)] = true; });
+    var mine = ids.filter(function (a) { return has[a]; });
+    return mine.length ? mine : ['maths'];
+  }
+  function split() {
+    D.homework = ALL.homework.filter(function (h) { return inArea(h.subject); });
+    D.resources = ALL.resources.filter(function (r) { return inArea(r.subject); });
+    D.lessons = staff ? ALL.lessons : ALL.lessons.filter(function (l) { return areaOfText(l.subject) === area; });
+    $('tab-papers').hidden = !Papers.ready();
+  }
+  // Things to do in one half: homework for a student, marking for a tutor
+  function waitingIn(a) {
+    var hw = ALL.homework.filter(function (h) { return inArea(h.subject, a); });
+    if (!staff) return hw.filter(function (h) { return !submissionFor(h.id, me.id); }).length;
+    var ids = hw.map(function (h) { return h.id; });
+    return D.submissions.filter(function (s) { return !s.marked_at && ids.indexOf(s.homework_id) >= 0; }).length;
+  }
+  function choose() {
+    $('choose-greeting').textContent = 'Hi, ' + firstName(me.full_name);
+    $('choose-list').innerHTML = myAreas().map(function (a) {
+      var n = waitingIn(a), next = Lessons.coming(ALL.lessons.filter(function (l) { return areaOfText(l.subject) === a && (!staff || l.tutor_id === me.id); }), 14)
+        .filter(function (r) { return !r.cancel; })[0];
+      return '<button type="button" class="area-card" data-area-go="' + a + '"><span class="area-art" aria-hidden="true">' + document.querySelector('.site-header svg[data-brand="' + a + '"]').outerHTML.replace(' hidden=""', '') + '</span>' +
+        '<span class="area-text"><strong>' + AREAS[a].name + '</strong><span>' + AREAS[a].about + '</span></span>' +
+        '<span class="area-facts"><span>' + (n ? plural(n, 'piece') + (staff ? ' to mark' : ' of homework to do') : staff ? 'Nothing to mark' : 'No homework to do') + '</span>' +
+        (next ? '<span>Next lesson ' + esc((next.live ? 'now' : Lessons.dayLabel(next.key) + ', ' + Lessons.clock(next.start))) + '</span>' : '') + '</span></button>';
+    }).join('');
+    show('choose');
+  }
+  function go(a, link) {
+    if (link && link.hw) { var h = by(ALL.homework, 'id', link.hw)[0]; if (h && h.subject !== 'all') a = areaOfSubject(h.subject); }
+    area = a; remember(a); dress(a); split(); drawSwitch();
+    HwFilter.subject = 'all';
+    if (tab === 'papers' && !Papers.ready()) tab = 'homework';
+    if (staff) setUpStaffForms();
+    show(staff ? 'staff' : 'student');
+    if (link) goTo(link); else openTab(tab);
+  }
+  function drawSwitch() {
+    var mine = myAreas();
+    document.querySelectorAll('.area-switch').forEach(function (el) {
+      el.hidden = mine.length < 2;
+      el.innerHTML = mine.map(function (a) {
+        var n = a === area ? 0 : waitingIn(a);
+        return '<button type="button" data-area-go="' + a + '" aria-pressed="' + (a === area) + '">' + AREAS[a].name +
+          (n ? ' <span class="badge" aria-label="' + n + (staff ? ' to mark' : ' to do') + '">' + n + '</span>' : '') + '</button>'; }).join('');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-area-go]');
+    if (!b || !D || (b.dataset.areaGo === area && $('view-choose').hidden)) return;
+    var hadChoice = !$('view-choose').hidden;
+    go(b.dataset.areaGo);
+    if (!hadChoice) refresh();   // it may have been a while
+  });
 
   // --- Loading everything -------------------------------------------------------------------------
   // Supabase sends at most 1,000 rows at a time, so long lists are read in pages.
@@ -245,13 +342,14 @@
       D.covers = all[1][6].error ? [] : all[1][6].data;
       D.plans = all[1][7].error || all[1][8].error ? null : all[1][7].data;   // null: the tracker isn't set up yet, so it stays hidden
       D.papers = all[1][8].error ? [] : all[1][8].data;
-      $('tab-papers').hidden = !Papers.ready();
+      ALL = { homework: D.homework, resources: D.resources, lessons: D.lessons };
+      split();
     });
   }
 
   // After a change: reload, then redraw the open tab, keeping open sections and half-typed text.
   function refresh() {
-    return load().then(function () { renderTab(tab, true); renderBadges(); });
+    return load().then(function () { renderTab(tab, true); renderBadges(); drawSwitch(); });
   }
 
   // --- Names ----------------------------------------------------------------------------------------
@@ -340,6 +438,8 @@
 
   // Go to whatever a notification or email link is about
   function goTo(t) {
+    var other = t.hw && by(ALL.homework, 'id', t.hw)[0];
+    if (other && !inArea(other.subject)) return go(areaOfSubject(other.subject), t);
     if (t.tab === 'messages') {
       if (staff) Threads.open = t.student || Threads.open;
       openTab('messages');
@@ -885,7 +985,7 @@
     nextLesson: function () {
       var all = Lessons.coming(D.lessons || [], 35);
       var next = all.filter(function (r) { return !r.cancel; })[0];
-      var mine = (D.sessions || []).filter(function (x) { return x.student_id === me.id && Pay.pendingCancel(x) && new Date(x.starts_at) > new Date(); })
+      var mine = (D.sessions || []).filter(function (x) { return x.student_id === me.id && areaOfText(x.subject) === area && Pay.pendingCancel(x) && new Date(x.starts_at) > new Date(); })
         .sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); });
       var cancelled = mine.length ? '<ul class="next-cancelled">' + mine.map(function (x) {
         return '<li>You cancelled <strong>' + esc(Pay.when(x.starts_at)) + '</strong>. <button type="button" class="text-button" data-undo-cancel="' + esc(x.id) + '">Undo</button></li>';
@@ -1143,7 +1243,7 @@
     var view = 'library', path = '', q = '', open = null, note = null;
     var KIND = { slides: 'Slides', homework: 'Homework', plan: 'Lesson plan', guide: 'Tutor guide', other: 'File' };
     var sorter = new Intl.Collator('en-GB', { numeric: true, sensitivity: 'base' });
-    function rows() { return bank || []; }
+    function rows() { return (bank || []).filter(function (r) { return areaOfFolder(r.folder) === area; }); }
     function leaf(p) { return p.slice(p.lastIndexOf('/') + 1); }
     function parentOf(p) { return p.indexOf('/') < 0 ? '' : p.slice(0, p.lastIndexOf('/')); }
     function inside(f, p) { return !p || f === p || f.indexOf(p + '/') === 0; }
@@ -1204,7 +1304,7 @@
         list.map(function (p) { return studentRow(p, files); }).join('') + '</tbody></table></div>';
     }
     function panel(key, files) {
-      var share = files.filter(shareable), all = students();
+      var share = files.filter(shareable), all = students().filter(takesArea);
       var mine = all.filter(function (p) { return isMine(p) || !p.tutor_id; }), others = all.filter(function (p) { return mine.indexOf(p) < 0; });
       var checked = files.every(function (f) { return f.checked; });
       var html = '<div class="bank-panel">';
@@ -1287,7 +1387,7 @@
     // the path counts, so a maths lesson called "Physics problems" is still maths.
     function folderSubject(folder) {
       var course = (folder || '').split('/').slice(0, 2).join(' ').toLowerCase();
-      var s = SUBJECTS.filter(function (x) { return ['maths', 'further-maths'].indexOf(x.id) < 0 && course.indexOf(x.name.toLowerCase()) >= 0; })[0];
+      var s = by(SUBJECTS, 'area', 'science').filter(function (x) { return course.indexOf(x.name.toLowerCase()) >= 0; })[0];
       return s ? s.id : 'maths';
     }
 
@@ -1424,7 +1524,8 @@
   // Tutors and admins
   // ====================================================================================================
   function setUpStaffForms() {
-    var subjectOptions = SUBJECTS.map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + '</option>'; }).join('');
+    $('bank-folder').placeholder = area === 'science' ? 'e.g. GCSE/GCSE Physics/Topic tests' : 'e.g. GCSE/GCSE Maths/Topic tests';
+    var subjectOptions = areaSubjects().map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + '</option>'; }).join('');
     $('hw-subject').innerHTML = subjectOptions;
     $('res-subject').innerHTML = '<option value="all">All subjects</option>' + subjectOptions;
   }
@@ -1556,12 +1657,14 @@
       // "Everyone" adds the other tutors' students and the tutor accounts.
       var all = D.profiles.filter(function (p) { return p.id !== me.id; });
       var mineOnly = StudentsView.whose === 'mine';
-      var list = all.filter(function (p) { return !mineOnly || (p.role === 'student' && (isMine(p) || !p.tutor_id)); });
+      var list = all.filter(function (p) { return p.role !== 'student' ? !mineOnly : takesArea(p) && (!mineOnly || isMine(p) || !p.tutor_id); });
+      var hidden = students().filter(function (p) { return !takesArea(p) && (!mineOnly || isMine(p)); }).length;
       var rank = function (p) { return p.role !== 'student' ? 3 : !p.tutor_id ? 0 : isMine(p) ? 1 : 2; };
       list.sort(function (a, b) { return rank(a) - rank(b) || (a.full_name || a.email).localeCompare(b.full_name || b.email); });
-      var myCount = all.filter(function (p) { return p.role === 'student' && isMine(p); }).length;
+      var myCount = all.filter(function (p) { return p.role === 'student' && takesArea(p) && isMine(p); }).length;
       var tutors = staffList();
-      var head = '<div class="lessons-head"><p class="portal-muted portal-small">' + (mineOnly ? 'Your students. Tap a name to open it.' : 'Everyone: all students and tutors.') + '</p>' +
+      var head = '<div class="lessons-head"><p class="portal-muted portal-small">' + (mineOnly ? 'Your ' + AREAS[area].name.toLowerCase() + ' students. Tap a name to open it.' : 'Every ' + AREAS[area].name.toLowerCase() + ' student, and all tutors.') +
+        (hidden ? ' ' + hidden + ' more in ' + AREAS[area === 'maths' ? 'science' : 'maths'].name + '.' : '') + '</p>' +
         '<div class="seg" role="tablist" aria-label="Whose students">' + [['mine', 'My students (' + myCount + ')'], ['all', 'Everyone']].map(function (t) {
           return '<button type="button" role="tab" data-stu-whose="' + t[0] + '" aria-selected="' + (StudentsView.whose === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>';
       $('staff-students').innerHTML = head + (list.length ? list.map(function (p) {
@@ -1618,7 +1721,8 @@
               '<div class="field"><label for="notes-' + id + '">Tutor notes <span class="optional">Only tutors see these</span></label>' +
                 '<textarea id="notes-' + id + '" class="tutor-notes" data-keep="notes-' + id + '" rows="3" placeholder="e.g. Exam board, target grade, what they find hard">' + esc(note ? note.notes : '') + '</textarea>' +
                 (note ? '<p class="portal-muted portal-small">Last changed ' + esc(formatWhen(note.updated_at)) + (note.updated_by ? ' by ' + esc(nameOf(note.updated_by)) : '') + '</p>' : '') + '</div>'
-            : '') +
+            : p.role === 'tutor' ? '<fieldset class="field"><legend>Teaches</legend><div class="chips teaches">' + subjects + '</div>' +
+              '<p class="portal-muted portal-small">Decides whether they open Maths, Science, or can choose between them. With nothing ticked, it\'s Maths.</p></fieldset>' : '') +
           role +
           '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></div></form>' +
           (isStudent ? Papers.cardHtml(p.id) : '') + '</details>';
@@ -1937,7 +2041,7 @@
 
     // A tutor gets a student's set-up link to send to a parent.
     function shareLink(url, name) {
-      var text = 'Hi, here\'s the secure Stripe link to set up payments for ' + (name || 'lessons') + ' with Prime Maths Tutoring. ' +
+      var text = 'Hi, here\'s the secure Stripe link to set up payments for ' + (name || 'lessons') + ' with ' + AREAS[area].brand + '. ' +
         'Lessons are then paid automatically the morning after each one, by Direct Debit (or card or Apple Pay if you prefer): ' + url;
       return '<div class="pay-share"><p class="portal-small">This link works for 24 hours. Send it to the parent:</p>' +
         '<input class="pay-url" readonly value="' + esc(url) + '">' +
@@ -1957,7 +2061,7 @@
           btn.disabled = false;
           if (box) say(box, '');
           var text = 'Could you set up payments for my lessons? It\'s Stripe\'s secure page, and lessons are then paid automatically after each one: ' + r.url;
-          if (navigator.share) navigator.share({ title: 'Prime Maths Tutoring payments', text: text }).catch(function () { /* closed */ });
+          if (navigator.share) navigator.share({ title: AREAS[area].brand + ' payments', text: text }).catch(function () { /* closed */ });
           else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
         }).catch(function (err) { btn.disabled = false; if (box) say(box, friendly(err), 'error'); else alert(friendly(err)); });
         return;
@@ -2192,7 +2296,7 @@
         '<div class="field"><label for="lf-student-' + key + '">Student</label><select id="lf-student-' + key + '" name="student" required' + (l ? ' disabled' : '') + '><option value="">Choose…</option>' +
           studs.map(function (p) { return opt(p.id, p.full_name || p.email, l && l.student_id === p.id); }).join('') + '</select></div>' +
         '<div class="field"><label for="lf-subject-' + key + '">Subject</label><select id="lf-subject-' + key + '" name="subject">' +
-          SUBJECTS.map(function (x) { return opt(x.name, x.name, l ? l.subject === x.name : x.id === 'maths'); }).join('') + '</select></div></div>' +
+          SUBJECTS.map(function (x) { return opt(x.name, x.name, l ? l.subject === x.name : x === areaSubjects()[0]); }).join('') + '</select></div></div>' +
         '<div class="field-row"><div class="field"><label for="lf-day-' + key + '">Day</label><select id="lf-day-' + key + '" name="day">' +
           ORDER.map(function (d) { return opt(d, DAYS[d], l ? l.weekday === d : d === 3); }).join('') + '</select></div>' +
         '<div class="field"><label for="lf-time-' + key + '">Time (UK)</label><input id="lf-time-' + key + '" name="time" type="time" step="900" required value="' + (l ? esc(String(l.start_time).slice(0, 5)) : '17:00') + '"></div></div>' +
@@ -2349,8 +2453,9 @@
     var open = '';      // the paper being filled in: 'student|course|jun24-1'
     var choosing = '';  // the exam being added or changed: 'student|' or 'student|course'
     var shown = {};     // students whose papers a tutor has opened
-    function ready() { return !!(D && D.plans && window.PAPERS); }
-    function courses() { return window.PAPERS.courses; }
+    function ready() { return !!(D && D.plans && window.PAPERS && courses().length); }
+    // Only this half's courses, so maths and science papers never mix
+    function courses() { return window.PAPERS.courses.filter(function (c) { return areaOfText(c.group) === area; }); }
     function courseOf(id) { return by(courses(), 'id', id)[0]; }
     function title(c) { return c.name + ', ' + c.board; }
     function boardName(c) { return c.board.split(' ')[0]; }
@@ -2712,7 +2817,7 @@
       var withWho = b.tutor_id === me.id ? 'with me' : 'with ' + firstName(nameOf(b.tutor_id));
       var link = b.meet_link ? '\n\nGoogle Meet link: ' + b.meet_link : '';
       if (kind === 'confirm') {
-        return hi + ', it\'s ' + meName + ' from Prime Maths Tutoring. Thanks for booking ' + child + '\'s free intro call ' + withWho +
+        return hi + ', it\'s ' + meName + ' from ' + brandOf(b.subject) + '. Thanks for booking ' + child + '\'s free intro call ' + withWho +
           ' on ' + dayLabel(p.key, true) + ' at ' + clock(p.mins) + ' (UK time).\n\n' +
           'It\'s 20 to 30 minutes on Google Meet, ideally on a laptop or tablet with a pen and paper ready.' + link +
           '\n\nYou\'ll also have a Google Calendar invitation by email. If you can\'t see it, please check your junk folder and mark it as not junk, so our emails reach you.' +
@@ -2720,7 +2825,7 @@
       }
       if (kind === 'reminder') {
         return hi + ', just a reminder that ' + child + '\'s free intro call ' + withWho + ' is ' + dayWord(b.starts_at) + ' at ' + clock(p.mins) + '.' + link +
-          '\n\nSee you then!\n' + meName + ', Prime Maths Tutoring';
+          '\n\nSee you then!\n' + meName + ', ' + brandOf(b.subject);
       }
       return hi + ', I\'m on the Google Meet now for ' + child + '\'s intro call.' + (b.meet_link ? ' Here\'s the link: ' + b.meet_link : '') +
         '\n\nAre you still able to join? Happy to wait a few minutes, or we can find another time.';
@@ -3182,7 +3287,10 @@
       }
       return v;
     }
-    function fill(text, v) { return text.replace(/\{\{(\w+)\}\}/g, function (all, k) { return v[k] || '[' + (BLANK[k] || k) + ']'; }); }
+    // The templates are written for maths. In Science they say science instead; read them through before sending.
+    function fill(text, v) {
+      if (area === 'science') text = text.replace(/Prime Maths/g, 'Prime Science').replace(/^.*Further Maths.*\n/gm, '').replace(/A level maths/gi, 'A level physics').replace(/\bmaths\b(?!tutoring)/g, 'science').replace(/\bMaths\b/g, 'Science');
+      return text.replace(/\{\{(\w+)\}\}/g, function (all, k) { return v[k] || '[' + (BLANK[k] || k) + ']'; }); }
     function gaps(text) { return (text.match(/\[[^\]\n]+\]/g) || []).length; }
     function draftKey(t) { return [t.id, student, month].join('|'); }
     function textOf(t, v) { var d = drafts[draftKey(t)]; return d || { subject: fill(t.subject, v), body: fill(t.body, v) }; }
@@ -3190,6 +3298,7 @@
     // Things worth knowing before sending this one
     function warnings(t) {
       var out = [], uses = function (k) { return t.body.indexOf('{{' + k + '}}') !== -1; };
+      if (area === 'science' && /trustpilot/i.test(t.body)) out.push('This link goes to Prime Maths Tutoring\'s reviews. Prime Science needs its own Trustpilot page first.');
       if (!t.ready) out.push('This one isn\'t ready to send yet. Only admins can see it.');
       if (uses('my_lessons') || uses('lessons')) {
         var left = (D.sessions || []).filter(function (x) { return x.status === 'to_check' && inMonth(x) && (uses('lessons') ? student && x.student_id === student : x.tutor_id === me.id); }).length;
@@ -3618,6 +3727,7 @@
         update.free_lessons = +free.value;
       }
     }
+    if (form.querySelector('.teaches')) update.subjects = Array.prototype.map.call(form.querySelectorAll('.teaches input:checked'), function (i) { return i.value; });
     var role = form.querySelector('.role-select');
     if (role) update.role = role.value;
     busy(form, true); say(form, 'Saving…');

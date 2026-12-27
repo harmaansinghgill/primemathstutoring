@@ -293,6 +293,18 @@ The time, price and Meet link stay the same. The covering tutor is asked if it h
 still sees the usual account as the call's host, so students should be signed in to a Google account to go straight in.
 To change a student's tutor for good, use **Change** on their weekly lesson, and **Tutor** on their card in Students.
 
+## Maths and science
+
+Prime Maths Tutoring and Prime Science Tutoring share this one student area. Someone who only does one goes straight into it. Someone who does both picks Maths or Science when they log in, and can swap at the top of the page. Each half shows only its own homework, resources, marking, library folders and students.
+
+- **Students** get the subjects ticked on their card, plus the subject of any lesson they have.
+- **Tutors** get the subjects ticked under **Teaches** on their own card in **Students**, plus the subject of any lesson they teach. Nothing ticked means maths.
+- **Admins** always get both.
+- Links from the science website use `/portal?for=science`, so the login page has the science name and colours.
+- A library file belongs to science if its folder names a science (Biology, Chemistry, Physics or Science). Everything else is maths.
+
+This is only about what's on show. Who is *allowed* to see something is still decided by the database rules. `tests/subjects.js` checks it.
+
 ## Past papers
 
 Students have a **Past papers** tab. Tutors have the same thing at the bottom of each student's card in **Students**. It covers
