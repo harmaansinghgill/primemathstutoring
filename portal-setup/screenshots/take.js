@@ -32,7 +32,7 @@ const server = http.createServer((q, r) => {
     await page.context().close();
   };
   let p = await open(430, 900); await shot(p, 'lesson', '.next-lesson');
-  p = await open(430, 900); await p.click('[data-filter=marked]'); await p.waitForTimeout(100); await shot(p, 'homework', '#hw-h1 > header', '#hw-h1 .hw-feedback', 14);
+  p = await open(430, 900); await p.click('[data-filter=marked]'); await p.waitForTimeout(100); await shot(p, 'homework', '#hw-h1 > summary', '#hw-h1 .hw-feedback', 14);
   p = await open(430, 900, 'messages'); await p.addStyleTag({ content: '.thread-list{max-height:none!important;height:auto!important}' }); await shot(p, 'messages', '.convo .window-bar', '.convo .thread-list', 0, 14);
   p = await open(430, 900, 'payments'); await p.addStyleTag({ content: '.window:has(.pay-box){visibility:hidden}' }); await shot(p, 'payments', '.portal-section-title:has(+ .pay-list)', '.pay-list', 18);
   p = await open(430, 900); await p.click('#bell'); await p.waitForTimeout(100); await shot(p, 'reminders', '#notif-panel', null, 0);

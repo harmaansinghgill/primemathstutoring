@@ -7,8 +7,7 @@
   var SUPABASE_URL = 'https://ebakrrsdpwuhcdouiyep.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_Cphe2mLKw0igMh6O4Iqang_aR4lArXg';
 
-  // The two halves of the student area. site: where its logo and "Back to the site" go. Science has no website of
-  // its own yet, so it uses this one: put its address here once it's live, like 'https://www.example.co.uk/'.
+  // The two halves of the student area. site: where its logo and "Back to the site" go.
   var AREAS = {
     maths: { name: 'Maths', brand: 'Prime Maths Tutoring', about: 'Maths and Further Maths', site: '/' },
     science: { name: 'Science', brand: 'Prime Science Tutoring', about: 'Biology, Chemistry and Physics', site: 'https://www.primesciencetutoring.co.uk/' },
@@ -374,14 +373,42 @@
     return D.submissions.filter(function (s) { return s.homework_id === hwId && s.student_id === studentId; })[0];
   }
 
+  // --- Folding things away ------------------------------------------------------------------------
+  // One look for everything that opens and closes: a title, a line underneath, and a chip or count on the right.
+  // The text passed in is already escaped.
+  function sum(title, sub, side) {
+    return '<summary class="sum"><span class="sum-main"><span class="sum-title">' + title + '</span>' + (sub ? '<span class="sum-sub">' + sub + '</span>' : '') + '</span>' +
+      (side ? '<span class="sum-side">' + side + '</span>' : '') + '</summary>';
+  }
+  function fold(key, title, sub, body, open) {
+    return '<details class="fold" data-keep="' + esc(key) + '"' + (open ? ' open' : '') + '>' + sum(title, sub) + '<div class="fold-body">' + body + '</div></details>';
+  }
+  // The less common things you can do to a row, behind one "More" button
+  function moreMenu(about, items) {
+    items = items.filter(Boolean);
+    return items.length ? '<details class="menu"><summary aria-label="More for ' + esc(about) + '">More</summary><div class="menu-list">' + items.join('') + '</div></details>' : '';
+  }
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('details.menu[open]').forEach(function (m) {
+      if (!m.contains(e.target) || e.target.closest('.menu-list button, .menu-list a')) m.open = false;
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    var m = e.key === 'Escape' && document.querySelector('details.menu[open]');
+    if (m) { m.open = false; m.querySelector('summary').focus(); }
+  });
+  // Open something, and anything it's folded inside
+  function unfold(el) { for (var d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; }
+
   // --- Keeping state when a section is redrawn ----------------------------------------------------
   // Anything with data-keep keeps its open/closed state or typed text, and focus stays where it was.
-  function keepState(root, draw) {
+  // With foldsOnly, only what's open is kept, so a form that has just been saved starts empty again.
+  function keepState(root, draw, foldsOnly) {
     var saved = {}, focusKey = null, sel = null;
     root.querySelectorAll('[data-keep]').forEach(function (el) {
       var k = el.dataset.keep;
       if (el.tagName === 'DETAILS') saved[k] = { open: el.open };
-      else if (el.type !== 'file' && 'value' in el) saved[k] = { value: el.value };
+      else if (!foldsOnly && el.type !== 'file' && 'value' in el) saved[k] = { value: el.value };
       if (el === document.activeElement) {
         focusKey = k;
         try { sel = [el.selectionStart, el.selectionEnd]; } catch (e) { sel = null; }
@@ -401,15 +428,23 @@
 
   // --- Tabs ---------------------------------------------------------------------------------------
   function panelOf(name) { return $((staff ? 't-' : 's-') + name); }
+  // To mark sits inside Homework, and the message templates inside Resources
+  var GROUP = { marking: 'homework', templates: 'resources' };
   function openTab(name, opts) {
-    var nav = $(staff ? 'staff-tabs' : 'student-tabs');
-    if (!nav.querySelector('[data-tab="' + name + '"]')) name = 'homework';
+    var view = $(staff ? 'view-staff' : 'view-student'), nav = $(staff ? 'staff-tabs' : 'student-tabs');
+    if (!view.querySelector('.app-tabs [data-tab="' + name + '"], .sub-tabs [data-tab="' + name + '"]')) name = 'homework';
     tab = name;
+    var group = (staff && GROUP[name]) || name;
     nav.querySelectorAll('button[data-tab]').forEach(function (b) {
-      if (b.dataset.tab === name) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      if (b.dataset.tab === group) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     });
-    nav.querySelectorAll('button[data-tab]').forEach(function (b) {
-      var other = b.dataset.tab, panel = panelOf(other);
+    view.querySelectorAll('.sub-tabs').forEach(function (s) {
+      s.hidden = s.dataset.group !== group;
+      s.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name && (!b.dataset.resView || b.dataset.resView === Bank.view()))); });
+    });
+    var names = Array.prototype.map.call(view.querySelectorAll('.app-tabs [data-tab], .sub-tabs [data-tab]'), function (b) { return b.dataset.tab; });
+    names.filter(function (n, i) { return names.indexOf(n) === i; }).forEach(function (other) {
+      var panel = panelOf(other);
       panel.hidden = other !== name;
       // Empty the hidden tabs, so the same form is never on the page twice
       if (other !== name) {
@@ -421,10 +456,12 @@
     renderTab(name, false, opts);
     renderBadges();
   }
-  ['student-tabs', 'staff-tabs'].forEach(function (id) {
+  ['student-tabs', 'staff-tabs', 'hw-views', 'res-views'].forEach(function (id) {
     $(id).addEventListener('click', function (e) {
       var b = e.target.closest('button[data-tab]');
-      if (b) openTab(b.dataset.tab);
+      if (!b) return;
+      if (b.dataset.resView) Bank.setView(b.dataset.resView);
+      openTab(b.dataset.tab);
     });
   });
 
@@ -445,7 +482,12 @@
       openTab('messages');
       return;
     }
-    if (t.tab === 'marking' && staff) { openTab('marking'); return; }
+    if (t.tab === 'marking' && staff) {
+      openTab('marking');
+      var sub = t.hw && t.student && submissionFor(t.hw, t.student), pile = sub && $('sub-' + sub.id);
+      if (pile) { unfold(pile); pile.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      return;
+    }
     if (t.tab === 'settings') { openTab('settings'); return; }
     if (t.tab === 'intros' && staff) { openTab('intros'); return; }
     if (t.tab === 'lessons' && staff) { if (t.google) Lessons.setFlash(t.google); openTab('lessons'); return; }
@@ -457,7 +499,7 @@
       openTab('homework');
       var el = document.getElementById('hw-' + t.hw);
       if (el) {
-        if (el.tagName === 'DETAILS') el.open = true;
+        unfold(el);
         el.scrollIntoView({ block: 'start', behavior: 'smooth' });
         el.classList.add('is-flash');
         setTimeout(function () { el.classList.remove('is-flash'); }, 1600);
@@ -562,7 +604,7 @@
     markRead([n.id]);
     closeNotifications();
     if (n.kind === 'message') goTo({ tab: 'messages', student: n.student_id });
-    else if (n.kind === 'handed_in') goTo({ tab: 'marking' });
+    else if (n.kind === 'handed_in') goTo({ tab: 'marking', hw: n.homework_id, student: n.student_id });
     else if (n.kind === 'intro_booked') goTo({ tab: 'intros' });
     else if (n.kind === 'lesson_check' || n.kind === 'payment') goTo({ tab: staff ? 'lessons' : 'payments' });
     else if (n.kind === 'lesson_cancelled') goTo({ tab: staff ? 'lessons' : 'homework' });
@@ -878,6 +920,10 @@
     }
   }, true);
 
+  function newComments(studentId, hwId) {
+    var u = unreadIn(studentId, hwId);
+    return u ? '<span class="chip-status is-soon">' + plural(u, 'new comment') + '</span>' : '';
+  }
   function commentsBlock(studentId, hwId, label) {
     var n = Threads.messagesFor(studentId, hwId).length, u = unreadIn(studentId, hwId);
     return '<details class="comments" data-keep="c-' + esc(studentId + '-' + hwId) + '" data-student="' + esc(studentId) + '" data-hw="' + esc(hwId) + '">' +
@@ -972,7 +1018,7 @@
         (subjectsUsed.length > 1 ? '<label class="toolbar-select"><span class="visually-hidden">Subject</span><select id="hw-subject-filter"><option value="all">All subjects</option>' +
           subjectsUsed.map(function (s) { return '<option value="' + s.id + '"' + (HwFilter.subject === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select></label>' : '') +
         '</div>' +
-        '<div class="stack" id="student-homework">' + (list.length ? list.map(StudentViews.card).join('') : '<p class="empty">' + empty + '</p>') + '</div>';
+        '<div class="stack" id="student-homework">' + (list.length ? list.map(function (h, i) { return StudentViews.card(h, list.length === 1 || (f === 'todo' && i === 0)); }).join('') : '<p class="empty">' + empty + '</p>') + '</div>';
       root.querySelectorAll('[data-filter]').forEach(function (b) {
         b.addEventListener('click', function () { HwFilter.current = b.dataset.filter; renderTab('homework'); });
       });
@@ -1001,10 +1047,11 @@
         '<button type="button" class="btn btn-ghost btn-cant" data-cancel-open data-lesson="' + esc(l.id) + '">Can\'t make it?</button></div></div>' + cancelled + '</div>';
     },
 
-    card: function (h) {
+    // Folded to one line, so the whole list fits on the screen. The most urgent one is open.
+    card: function (h, open) {
       var s = submissionFor(h.id, me.id);
       var status, chip;
-      if (s && s.marked_at) { status = 'marked'; chip = 'Marked'; }
+      if (s && s.marked_at) { status = 'marked'; chip = 'Marked' + (totalMark(s.self_mark, s.mark) || s.mark ? ': ' + (totalMark(s.self_mark, s.mark) || s.mark) : ''); }
       else if (s) { status = 'handed-in'; chip = (handedInLate(h, s) ? 'Handed in late, ' : 'Handed in ') + formatDate(s.submitted_at); }
       else if (h.due_date) {
         var n = daysUntil(h.due_date);
@@ -1012,9 +1059,8 @@
         chip = n < 0 ? 'Missing: due ' + formatDate(h.due_date) : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n <= 7 ? 'Due in ' + n + ' days' : 'Due ' + formatDate(h.due_date);
       } else { status = 'due'; chip = 'No due date'; }
 
-      var html = '<article class="hw-card is-' + status + '" id="hw-' + esc(h.id) + '" data-id="' + esc(h.id) + '">' +
-        '<header><div><h3>' + esc(h.title) + '</h3><p class="portal-muted portal-small">' + esc(subjectName(h.subject)) +
-        (h.due_date ? ' &middot; due ' + esc(formatDate(h.due_date)) : '') + '</p></div><span class="chip-status">' + esc(chip) + '</span></header>';
+      var html = '<details class="hw-card is-' + status + '" id="hw-' + esc(h.id) + '" data-id="' + esc(h.id) + '" data-keep="hwc-' + esc(h.id) + '"' + (open ? ' open' : '') + '>' +
+        sum(esc(h.title), esc(subjectName(h.subject)) + (h.due_date ? ' &middot; due ' + esc(formatDate(h.due_date)) : ''), newComments(me.id, h.id) + '<span class="chip-status">' + esc(chip) + '</span>');
       if (h.instructions) html += '<p class="hw-instructions">' + esc(h.instructions) + '</p>';
       if (h.attachment_path) html += '<p>' + fileButton(h.attachment_path, h.attachment_name, 'Download ' + (h.attachment_name || 'worksheet')) + '</p>';
       var selfMarking = !!h.self_mark_questions;
@@ -1054,7 +1100,7 @@
           '<p class="form-status" role="status" aria-live="polite"></p></form>';
       }
       html += commentsBlock(me.id, h.id, 'Comments with your tutor');
-      return html + '</article>';
+      return html + '</details>';
     },
 
     // Which questions to mark yourself, and the answers once the tutor allows them.
@@ -1422,8 +1468,6 @@
       }
     });
     document.addEventListener('click', function (e) {
-      var v = e.target.closest('[data-res-view]');
-      if (v) { view = v.dataset.resView; renderTab('resources'); return; }
       if (!e.target.closest('[data-bank]')) return;
       var b;
       if ((b = e.target.closest('[data-bank-go]'))) { path = b.dataset.bankGo; q = ''; open = null; note = null; render($('staff-library')); $('res-views').scrollIntoView({ block: 'nearest' }); return; }
@@ -1473,7 +1517,7 @@
         if (id) client.from('library').delete().eq('id', id).then(function () {}); // no half-added files
       });
     });
-    return { render: render, view: function () { return view; } };
+    return { render: render, view: function () { return view; }, setView: function (v) { view = v; } };
   })();
 
   document.addEventListener('submit', function (e) {
@@ -1565,21 +1609,20 @@
   var StaffViews = {
     homework: function () {
       StaffViews.homeworkForm();
-      var list = $('staff-homework');
-      list.innerHTML = D.homework.length ? D.homework.map(function (h) {
+      var one = function (h) {
         var who = by(D.assigned, 'homework_id', h.id);
         var subs = by(D.submissions, 'homework_id', h.id);
         var marked = subs.filter(function (s) { return s.marked_at; }).length;
         var ans = D.answers[h.id];
         var rows = who.map(function (a) {
-          var s = submissionFor(h.id, a.student_id);
-          return '<div class="mark-row"><div class="mark-row-head"><strong>' + esc(nameOf(a.student_id)) + '</strong>' + stateChip(h, s) + '</div>' +
-            (s ? handInBlock(h, s) + markForm(h, s) : '') + commentsBlock(a.student_id, h.id) + '</div>';
+          var s = submissionFor(h.id, a.student_id), chips = newComments(a.student_id, h.id) + stateChip(h, s);
+          return '<details class="mark-row" data-keep="row-' + esc(h.id + '-' + a.student_id) + '"' + (who.length === 1 ? ' open' : '') + '>' + sum(esc(nameOf(a.student_id)), '', chips) +
+            (s ? handInBlock(h, s) + markForm(h, s) : '') + commentsBlock(a.student_id, h.id) + '</details>';
         }).join('');
-        return '<details class="hw-card staff-hw" id="hw-' + esc(h.id) + '" data-id="' + esc(h.id) + '" data-keep="hw-' + esc(h.id) + '"><summary>' +
-          '<span><strong>' + esc(h.title) + '</strong><span class="portal-small portal-muted"> ' + esc(subjectName(h.subject)) +
-          (h.due_date ? ' &middot; due ' + esc(formatDate(h.due_date)) : '') + '</span></span>' +
-          '<span class="portal-small">' + subs.length + ' of ' + who.length + ' handed in' + (marked ? ', ' + marked + ' marked' : '') + '</span></summary>' +
+        var left = subs.length - marked;
+        return '<details class="hw-card staff-hw" id="hw-' + esc(h.id) + '" data-id="' + esc(h.id) + '" data-keep="hw-' + esc(h.id) + '">' +
+          sum(esc(h.title), esc(subjectName(h.subject)) + (h.due_date ? ' &middot; due ' + esc(formatDate(h.due_date)) : '') + ' &middot; ' + subs.length + ' of ' + who.length + ' handed in' + (marked ? ', ' + marked + ' marked' : ''),
+            left ? '<span class="chip-status is-handed-in">' + left + ' to mark</span>' : '') +
           (h.instructions ? '<p class="hw-instructions">' + esc(h.instructions) + '</p>' : '') +
           (h.attachment_path ? '<p>' + fileButton(h.attachment_path, h.attachment_name, 'Worksheet: ' + (h.attachment_name || 'download')) + '</p>' : '') +
           (h.self_mark_questions
@@ -1589,12 +1632,23 @@
                 (ans && ans.file_path ? '<p>' + fileButton(ans.file_path, ans.file_name, 'Answers: ' + (ans.file_name || 'download')) + '</p>' : '') +
               '</div>'
             : '') +
-          '<form class="due-form" data-id="' + esc(h.id) + '" novalidate><label for="due-' + esc(h.id) + '">Due date</label>' +
-            '<input type="date" id="due-' + esc(h.id) + '" value="' + esc(h.due_date || '') + '"><button type="submit" class="btn btn-small btn-ghost">Change</button><span class="form-status" role="status"></span></form>' +
           (rows || '<p class="empty">Not set for anyone.</p>') +
-          '<div class="danger-zone"><button type="button" class="text-button hw-delete">Delete this homework</button></div>' +
+          '<div class="hw-manage"><form class="due-form" data-id="' + esc(h.id) + '" novalidate><label for="due-' + esc(h.id) + '">Due date</label>' +
+            '<input type="date" id="due-' + esc(h.id) + '" value="' + esc(h.due_date || '') + '"><button type="submit" class="btn btn-small btn-ghost">Change</button><span class="form-status" role="status"></span></form>' +
+          '<div class="danger-zone"><button type="button" class="text-button hw-delete">Delete this homework</button></div></div>' +
           '</details>';
-      }).join('') : '<p class="empty">You haven\'t set any homework yet.</p>';
+      };
+      // Finished: everyone's is marked, or it was due over four weeks ago and there's nothing left to mark
+      var finished = function (h) {
+        var who = by(D.assigned, 'homework_id', h.id), subs = by(D.submissions, 'homework_id', h.id);
+        if (!who.length || subs.some(function (s) { return !s.marked_at; })) return false;
+        return subs.length >= who.length || !!(h.due_date && daysUntil(h.due_date) < -28);
+      };
+      var current = D.homework.filter(function (h) { return !finished(h); }), old = D.homework.filter(finished);
+      if (!D.homework.length) $('hw-new').open = true;
+      $('staff-homework').innerHTML = !D.homework.length ? '<p class="empty">You haven\'t set any homework yet.</p>'
+        : (current.map(one).join('') || '<p class="empty">Everything you\'ve set is finished and marked.</p>') +
+          (old.length ? fold('hw-old', 'Finished homework', plural(old.length, 'piece') + ', all marked or long past the due date', '<div class="stack">' + old.map(one).join('') + '</div>') : '');
     },
 
     homeworkForm: function () { HwPick.render(); },
@@ -1606,15 +1660,14 @@
         .sort(function (a, b) { return String(b.marked_at).localeCompare(String(a.marked_at)); }).slice(0, 10);
       var card = function (s) {
         var h = homeworkById(s.homework_id);
-        return '<article class="hw-card mark-card" id="sub-' + esc(s.id) + '">' +
-          '<header><div><h3>' + esc(nameOf(s.student_id)) + ': ' + esc(h.title) + '</h3><p class="portal-muted portal-small">' + esc(subjectName(h.subject)) +
-          (h.due_date ? ' &middot; due ' + esc(formatDate(h.due_date)) : '') + '</p></div>' + stateChip(h, s) + '</header>' +
-          handInBlock(h, s) + markForm(h, s) + commentsBlock(s.student_id, h.id) + '</article>';
+        return '<details class="hw-card mark-card" id="sub-' + esc(s.id) + '" data-keep="sub-' + esc(s.id) + '"' + (waiting.length === 1 && s === waiting[0] ? ' open' : '') + '>' +
+          sum(esc(nameOf(s.student_id)) + ': ' + esc(h.title), esc(subjectName(h.subject)) + (h.due_date ? ' &middot; due ' + esc(formatDate(h.due_date)) : ''), newComments(s.student_id, h.id) + stateChip(h, s)) +
+          handInBlock(h, s) + markForm(h, s) + commentsBlock(s.student_id, h.id) + '</details>';
       };
       root.innerHTML = '<div class="stack">' +
         (waiting.length ? waiting.map(card).join('') : '<p class="empty">Nothing to mark. When a student hands in, it appears here and you get an email.</p>') +
         '</div>' +
-        (recent.length ? '<details class="recent" data-keep="recent-marked"><summary><h2 class="portal-section-title">Recently marked</h2></summary><div class="stack">' + recent.map(card).join('') + '</div></details>' : '');
+        (recent.length ? '<div class="folds">' + fold('recent-marked', 'Recently marked', 'To look back at, or change a mark', '<div class="stack">' + recent.map(card).join('') + '</div>') + '</div>' : '');
     },
 
     // Conversations down the side, the open one on the right
@@ -1689,42 +1742,42 @@
           ? (!p.tutor_id ? '<strong class="intro-when">Needs a tutor</strong> ' : (p.tutor_id === me.id && teamOf(p).length === 1 ? '' : (teamOf(p).length > 1 ? 'Shared by ' : 'With ') + esc(teamNames(p)) + ' &middot; ')) +
             (p.tutor_id ? plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark &middot; ' + esc(payText) : '')
           : esc(p.role.charAt(0).toUpperCase() + p.role.slice(1));
-        return '<details class="student-card" data-keep="stu-' + id + '"><summary><span class="student-sum-name">' + esc(p.full_name || p.email) + '</span>' +
-          '<span class="portal-muted portal-small">' + sumLine + '</span></summary>' +
-          '<form class="window student-form" data-id="' + id + '" novalidate><div class="form">' +
-          '<div class="student-form-head">' +
-            (isStudent ? '<p class="portal-muted portal-small">' + plural(todo, 'piece') + ' to do' + (missing ? ', ' + missing + ' missing' : '') + ', ' + waiting + ' to mark &middot; ' +
-              '<button type="button" class="text-button student-message" data-student="' + id + '">Message</button></p>' : '<p class="portal-muted portal-small">' + esc(p.role) + '</p>') + '</div>' +
-          '<div class="field-row"><div class="field"><label for="name-' + id + '">Name</label>' +
+        var part = function (key, title, sub, body, open) { return fold(key + '-' + id, title, sub, '<div class="form">' + body + '</div>', open); };
+        var names = '<div class="field-row"><div class="field"><label for="name-' + id + '">Name</label>' +
           '<input id="name-' + id + '" class="name-input" data-keep="name-' + id + '" value="' + esc(p.full_name) + '" placeholder="Full name"></div>' +
-          '<div class="field"><label>Email</label><p class="portal-static">' + esc(p.email) + '</p></div></div>' +
+          '<div class="field"><label>Email</label><p class="portal-static">' + esc(p.email) + '</p></div></div>';
+        var paying = bill && bill.status === 'active';
+        return '<details class="student-card" data-keep="stu-' + id + '">' + sum(esc(p.full_name || p.email), sumLine) +
+          '<form class="window student-form" data-id="' + id + '" novalidate><div class="form">' +
           (isStudent
-            ? '<fieldset class="field"><legend>Subjects</legend><div class="chips">' + subjects + '</div></fieldset>' +
-              '<div class="field"><label for="tutor-' + id + '">Tutor</label><select id="tutor-' + id + '" class="tutor-select"><option value="">Not assigned yet</option>' +
-                tutors.map(function (t) { return '<option value="' + esc(t.id) + '"' + (p.tutor_id === t.id ? ' selected' : '') + '>' + esc(t.full_name || t.email) + '</option>'; }).join('') + '</select></div>' +
-              (tutors.length > 1 ? '<fieldset class="field"><legend>Also taught by <span class="optional">Optional</span></legend><div class="chips also-tutors">' + tutors.map(function (t) {
-                return '<label class="chip"><input type="checkbox" value="' + esc(t.id) + '"' + ((p.also_tutors || []).indexOf(t.id) >= 0 && p.tutor_id !== t.id ? ' checked' : '') + '><span>' + esc(t.full_name || t.email) + '</span></label>'; }).join('') + '</div>' +
-                '<p class="portal-muted portal-small">Tick a tutor to share this student. You all get their messages and homework, and any of you can teach a lesson. Untick to take a tutor off.</p></fieldset>' : '') +
-              '<div class="field-row"><div class="field"><label for="pname-' + id + '">Parent or guardian <span class="optional">Optional</span></label>' +
-                '<input id="pname-' + id + '" class="parent-name" data-keep="pname-' + id + '" value="' + esc(p.parent_name || '') + '" placeholder="Name"></div>' +
-              '<div class="field"><label for="pemail-' + id + '">Their email</label>' +
-                '<input id="pemail-' + id + '" type="email" class="parent-email" data-keep="pemail-' + id + '" value="' + esc(p.parent_email || '') + '" placeholder="parent@example.com"></div></div>' +
-              '<div class="field-row"><div class="field"><label for="rate-' + id + '">Price per hour (£)</label>' +
-                '<input id="rate-' + id + '" class="rate-input" type="number" inputmode="decimal" min="0" max="1000" step="0.5" data-keep="rate-' + id + '" value="' + (p.hourly_rate_pence ? (p.hourly_rate_pence / 100) : '') + '" placeholder="25">' +
-                '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 A level Further Maths, £32.50 intensive.</p></div>' +
-              '<div class="field"><label>Payments</label><p class="portal-static">' + (bill && bill.status === 'active' ? '&#10003; ' + esc(bill.method_label) : 'Not set up yet') + '</p>' +
-                '<button type="button" class="text-button" data-pay-link="' + id + '">' + (bill && bill.status === 'active' ? 'Get a link to change it' : 'Get a set-up link for the parent') + '</button><div class="pay-link-box"></div></div></div>' +
-              '<div class="field"><label for="free-' + id + '">Free lessons owed</label>' +
-                '<input id="free-' + id + '" class="rate-input free-input" type="number" inputmode="numeric" min="0" max="20" step="1" data-was="' + (p.free_lessons || 0) + '" value="' + (p.free_lessons || 0) + '">' +
-                '<p class="portal-muted portal-small">For recommending a friend, or to say sorry. The next lesson marked as happened uses one, and isn\'t charged.</p></div>' +
-              '<label class="toggle"><input type="checkbox" class="parent-updates"' + (p.parent_updates ? ' checked' : '') + '><span><strong>Email them updates</strong><span class="portal-muted portal-small">New homework, reminders and marks. Never messages.</span></span></label>' +
-              '<div class="field"><label for="notes-' + id + '">Tutor notes <span class="optional">Only tutors see these</span></label>' +
+            ? '<div class="field"><label for="notes-' + id + '">Tutor notes <span class="optional">Only tutors see these</span></label>' +
                 '<textarea id="notes-' + id + '" class="tutor-notes" data-keep="notes-' + id + '" rows="3" placeholder="e.g. Exam board, target grade, what they find hard">' + esc(note ? note.notes : '') + '</textarea>' +
-                (note ? '<p class="portal-muted portal-small">Last changed ' + esc(formatWhen(note.updated_at)) + (note.updated_by ? ' by ' + esc(nameOf(note.updated_by)) : '') + '</p>' : '') + '</div>'
-            : p.role === 'tutor' ? '<fieldset class="field"><legend>Teaches</legend><div class="chips teaches">' + subjects + '</div>' +
-              '<p class="portal-muted portal-small">Decides whether they open Maths, Science, or can choose between them. With nothing ticked, it\'s Maths.</p></fieldset>' : '') +
-          role +
-          '<button class="btn btn-small" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p></div></form>' +
+                (note ? '<p class="portal-muted portal-small">Last changed ' + esc(formatWhen(note.updated_at)) + (note.updated_by ? ' by ' + esc(nameOf(note.updated_by)) : '') + '</p>' : '') + '</div>' +
+              part('sd', 'Details, subjects and tutor', p.tutor_id ? esc((p.subjects || []).map(subjectName).join(', ') || 'No subjects yet') : '<strong class="intro-when">Needs a tutor</strong>', names +
+                '<fieldset class="field"><legend>Subjects</legend><div class="chips">' + subjects + '</div></fieldset>' +
+                '<div class="field"><label for="tutor-' + id + '">Tutor</label><select id="tutor-' + id + '" class="tutor-select"><option value="">Not assigned yet</option>' +
+                  tutors.map(function (t) { return '<option value="' + esc(t.id) + '"' + (p.tutor_id === t.id ? ' selected' : '') + '>' + esc(t.full_name || t.email) + '</option>'; }).join('') + '</select></div>' +
+                (tutors.length > 1 ? '<fieldset class="field"><legend>Also taught by <span class="optional">Optional</span></legend><div class="chips also-tutors">' + tutors.map(function (t) {
+                  return '<label class="chip"><input type="checkbox" value="' + esc(t.id) + '"' + ((p.also_tutors || []).indexOf(t.id) >= 0 && p.tutor_id !== t.id ? ' checked' : '') + '><span>' + esc(t.full_name || t.email) + '</span></label>'; }).join('') + '</div>' +
+                  '<p class="portal-muted portal-small">Tick a tutor to share this student. You all get their messages and homework, and any of you can teach a lesson. Untick to take a tutor off.</p></fieldset>' : '') + role, !p.tutor_id) +
+              part('sp', 'Parent, price and payments', esc([p.parent_name, p.hourly_rate_pence ? Pay.money(p.hourly_rate_pence) + ' an hour' : 'No price set', payText].filter(Boolean).join(', ')),
+                '<div class="field-row"><div class="field"><label for="pname-' + id + '">Parent or guardian <span class="optional">Optional</span></label>' +
+                  '<input id="pname-' + id + '" class="parent-name" data-keep="pname-' + id + '" value="' + esc(p.parent_name || '') + '" placeholder="Name"></div>' +
+                '<div class="field"><label for="pemail-' + id + '">Their email</label>' +
+                  '<input id="pemail-' + id + '" type="email" class="parent-email" data-keep="pemail-' + id + '" value="' + esc(p.parent_email || '') + '" placeholder="parent@example.com"></div></div>' +
+                '<label class="toggle"><input type="checkbox" class="parent-updates"' + (p.parent_updates ? ' checked' : '') + '><span><strong>Email them updates</strong><span class="portal-muted portal-small">New homework, reminders and marks. Never messages.</span></span></label>' +
+                '<div class="field-row"><div class="field"><label for="rate-' + id + '">Price per hour (£)</label>' +
+                  '<input id="rate-' + id + '" class="rate-input" type="number" inputmode="decimal" min="0" max="1000" step="0.5" data-keep="rate-' + id + '" value="' + (p.hourly_rate_pence ? (p.hourly_rate_pence / 100) : '') + '" placeholder="25">' +
+                  '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 A level Further Maths, £32.50 intensive.</p></div>' +
+                '<div class="field"><label>Payments</label><p class="portal-static">' + (paying ? '&#10003; ' + esc(bill.method_label) : 'Not set up yet') + '</p>' +
+                  '<button type="button" class="text-button" data-pay-link="' + id + '">' + (paying ? 'Get a link to change it' : 'Get a set-up link for the parent') + '</button><div class="pay-link-box"></div></div></div>' +
+                '<div class="field"><label for="free-' + id + '">Free lessons owed</label>' +
+                  '<input id="free-' + id + '" class="rate-input free-input" type="number" inputmode="numeric" min="0" max="20" step="1" data-was="' + (p.free_lessons || 0) + '" value="' + (p.free_lessons || 0) + '">' +
+                  '<p class="portal-muted portal-small">For recommending a friend, or to say sorry. The next lesson marked as happened uses one, and isn\'t charged.</p></div>')
+            : names + (p.role === 'tutor' ? '<fieldset class="field"><legend>Teaches</legend><div class="chips teaches">' + subjects + '</div>' +
+              '<p class="portal-muted portal-small">Decides whether they open Maths, Science, or can choose between them. With nothing ticked, it\'s Maths.</p></fieldset>' : '') + role) +
+          '<div class="intro-actions"><button class="btn btn-small" type="submit">Save</button>' + (isStudent ? '<button type="button" class="btn btn-small btn-ghost btn-cant student-message" data-student="' + id + '">Message</button>' : '') + '</div>' +
+          '<p class="form-status" role="status" aria-live="polite"></p></div></form>' +
           (isStudent ? Papers.cardHtml(p.id) : '') + '</details>';
       }).join('') : '<p class="empty">' + (mineOnly ? 'No students of your own yet. Choose "Everyone" to see all students.' : 'No students yet. Follow the steps above to add your first one.') + '</p>');
     },
@@ -1732,7 +1785,6 @@
     resources: function () {
       var lib = Bank.view() === 'library';
       $('res-library').hidden = !lib; $('res-shared').hidden = lib;
-      $('res-views').querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-selected', String((b.dataset.resView === 'library') === lib)); });
       if (lib) { $('staff-resources').innerHTML = ''; Bank.render($('staff-library')); return; }
       $('staff-library').innerHTML = '';
       $('res-student').innerHTML = '<option value="">Everyone taking the subject</option>' + students().map(function (p) {
@@ -1897,7 +1949,8 @@
     }
 
     // --- The lesson register, in the tutors' Lessons tab ---
-    function registerHtml(who) {
+    // part: 'asks' is what needs an answer now, 'record' is everything already dealt with, folded away.
+    function registerHtml(who, part) {
       loadMode();
       var all = (D.sessions || []).filter(function (x) { return who === 'all' || x.tutor_id === me.id || (x.status === 'to_check' && openToTeam(x)); });
       var byDate = function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); };
@@ -1937,15 +1990,18 @@
           (x.cancelled_at ? '<p class="portal-small pay-note">' + cancelLine(x) + '</p>' : '') +
           '<div class="intro-actions pay-acts">' + acts + '</div></li>';
       };
+      if (part === 'record') {
+        var failed = recent.filter(function (x) { return x.charge_status === 'failed'; }).length;
+        return fold('lessons-register', 'Lesson register and payments', failed ? '<strong class="is-bad">' + plural(failed, 'payment') + ' didn\'t go through</strong>' : 'Past lessons, what was paid, and the late cancellation fee',
+          (recent.length ? '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul>' : '<p class="empty">Lessons show here once they\'ve been marked.</p>') + feeSettingHtml());
+      }
       return '<div class="register-wrap"><div data-pay-banner>' + testBanner() + '</div>' +
         (cancels.length ? '<section class="register"><h2 class="portal-section-title">Cancellations: charge or not?</h2>' +
           '<p class="portal-muted portal-small">The suggestion follows the 24-hour rule: free with 24 hours\' notice or more, or if they\'re ill or it\'s an emergency. You make the final call, and can change the fee for each one. Charged ones go out from 10am the day after the lesson.</p>' +
           '<ul class="pay-list">' + cancels.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') +
         (check.length ? '<section class="register"><h2 class="portal-section-title">Did these lessons happen?</h2>' +
           '<p class="portal-muted portal-small">Only lessons marked as happened are charged, from 10am the next morning.</p>' +
-          '<ul class="pay-list">' + check.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') +
-        (recent.length ? '<details class="recent" data-keep="lessons-register"' + (check.length || cancels.length ? '' : ' open') + '><summary><h2 class="portal-section-title">Lesson register and payments</h2></summary>' +
-          '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul></details>' : '') + feeSettingHtml() + '</div>';
+          '<ul class="pay-list">' + check.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') + '</div>';
     }
 
     // The default late cancellation fee: an admin sets it; tutors see it.
@@ -2179,8 +2235,8 @@
       }
       return out.sort(function (a, b) { return a.key === b.key ? a.start - b.start : a.key < b.key ? -1 : 1; });
     }
-    function joinHtml(l, big) {
-      if (l.meet_link) return '<a class="btn ' + (big ? '' : 'btn-small ') + 'btn-join" href="' + esc(hostLink(l)) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
+    function joinHtml(l) {
+      if (l.meet_link) return '<a class="btn btn-small btn-join" href="' + esc(hostLink(l)) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
       if (l.sync_error) return '<span class="lesson-flag is-error" title="' + esc(l.sync_error) + '">Meet link failed. It will try again.</span>';
       return '<span class="lesson-flag">' + (D.meet && D.meet.connected ? 'Meet link on its way' : 'No Meet link yet') + '</span>';
     }
@@ -2276,9 +2332,9 @@
         (rows.length ? '<ul class="lesson-list">' + rows.map(function (r) {
           var l = r.l;
           var right = r.cancel ? '<span class="chip-status">Cancelled</span>'
-            : '<div class="lesson-row-acts">' + joinHtml(l) + (r.live ? '' : '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(l.id) + '" data-date="' + r.key +
-              '" data-starts="' + esc(Pay.ukMoment(r.key, r.start)) + '">Cancel</button>') +
-              (staffList().length > 1 ? '<button type="button" class="text-button" data-swap="' + esc(l.id + '|' + r.key) + '" aria-expanded="' + (swap === l.id + '|' + r.key) + '">Change tutor</button>' : '') + '</div>';
+            : '<div class="lesson-row-acts">' + joinHtml(l) + moreMenu(nameOfP(l.student_id) + ', ' + dayLabel(r.key), [(r.live ? '' : '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(l.id) + '" data-date="' + r.key +
+              '" data-starts="' + esc(Pay.ukMoment(r.key, r.start)) + '">Cancel this lesson</button>'),
+              (staffList().length > 1 ? '<button type="button" class="text-button" data-swap="' + esc(l.id + '|' + r.key) + '" aria-expanded="' + (swap === l.id + '|' + r.key) + '">Change tutor</button>' : '')]) + '</div>';
           return '<li class="lesson-row' + (r.live ? ' is-live' : '') + (r.cancel ? ' is-cancelled' : '') + '"><div class="lesson-when"><strong>' + (r.live ? 'Now' : esc(dayLabel(r.key, true))) + '</strong><span>' +
             esc(clock(r.start)) + ' to ' + esc(clock(r.start + l.minutes)) + '</span></div>' +
             '<div class="lesson-who"><strong>' + esc(nameOfP(l.student_id)) + '</strong><span class="portal-muted portal-small">' + esc(l.subject || 'Maths') +
@@ -2318,33 +2374,42 @@
         return ORDER.indexOf(a.weekday) - ORDER.indexOf(b.weekday) || toMins(a.start_time) - toMins(b.start_time);
       });
       var ended = (D.lessons || []).filter(function (l) { return l.status === 'ended'; });
-      return '<h2 class="portal-section-title">Weekly lessons <span class="portal-muted portal-small">' + list.length + '</span></h2>' +
-        (list.length ? '<div class="stack">' + list.map(function (l) {
-          if (editing === l.id) return '<div class="window lesson-card is-editing"><div class="form"><h3>' + esc(nameOfP(l.student_id)) + '</h3>' + formHtml(l) + '</div></div>';
+      return (list.length ? '<ul class="lesson-list">' + list.map(function (l) {
+          if (editing === l.id) return '<li class="lesson-card is-editing"><h3>' + esc(nameOfP(l.student_id)) + '</h3>' + formHtml(l) + '</li>';
           var s = toMins(l.start_time);
-          return '<article class="window lesson-card" data-id="' + esc(l.id) + '"><div class="lesson-card-body">' +
-            '<div><h3>' + esc(nameOfP(l.student_id)) + '</h3><p class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(teamOf(profileOf(l.student_id)).length > 1 ? teamNames(profileOf(l.student_id), ' or ') : nameOfP(l.tutor_id)) + '</p></div>' +
-            '<p class="lesson-slot"><strong>' + DAYS[l.weekday] + 's</strong> ' + esc(clock(s)) + ' to ' + esc(clock(s + l.minutes)) +
-              (l.starts_on > ukNow().key ? '<span class="portal-muted portal-small"> &middot; from ' + esc(formatDate(l.starts_on)) + '</span>' : '') + '</p>' +
-            '<div class="lesson-card-actions">' + joinHtml(l) +
-              '<button type="button" class="text-button" data-edit="' + esc(l.id) + '">Change</button>' +
-              '<button type="button" class="text-button" data-end="' + esc(l.id) + '">Stop lessons</button></div></div></article>';
-        }).join('') + '</div>' : '<p class="empty">No weekly lessons yet. Add the first one below.</p>') +
-        (ended.length ? '<details class="recent" data-keep="lessons-ended"><summary><h2 class="portal-section-title">Stopped <span class="portal-muted portal-small">' + ended.length + '</span></h2></summary><ul class="lesson-ended">' +
+          return '<li class="lesson-row lesson-card" data-id="' + esc(l.id) + '"><div class="lesson-when"><strong>' + DAYS[l.weekday] + 's</strong><span>' + esc(clock(s)) + ' to ' + esc(clock(s + l.minutes)) + '</span></div>' +
+            '<div class="lesson-who"><strong>' + esc(nameOfP(l.student_id)) + '</strong><span class="portal-muted portal-small">' + esc(l.subject || 'Maths') + ' with ' + esc(teamOf(profileOf(l.student_id)).length > 1 ? teamNames(profileOf(l.student_id), ' or ') : l.tutor_id === me.id ? 'you' : nameOfP(l.tutor_id)) +
+              (l.starts_on > ukNow().key ? ' &middot; from ' + esc(formatDate(l.starts_on)) : '') + '</span></div>' +
+            '<div class="lesson-row-acts">' + (l.meet_link ? '' : joinHtml(l)) + moreMenu(nameOfP(l.student_id) + ', ' + DAYS[l.weekday] + 's', [
+              l.meet_link ? '<a class="text-button" href="' + esc(hostLink(l)) + '" target="_blank" rel="noopener">Open Google Meet</a>' : '',
+              '<button type="button" class="text-button" data-edit="' + esc(l.id) + '">Change</button>',
+              '<button type="button" class="text-button res-delete" data-end="' + esc(l.id) + '">Stop lessons</button>']) + '</div></li>';
+        }).join('') + '</ul>' : '<p class="empty">No weekly lessons yet. Add the first one below.</p>') +
+        (ended.length ? fold('lessons-ended', 'Stopped', plural(ended.length, 'weekly lesson') + ' no longer running', '<ul class="lesson-ended">' +
           ended.map(function (l) { return '<li>' + esc(nameOfP(l.student_id)) + ', ' + DAYS[l.weekday] + 's ' + esc(clock(toMins(l.start_time))) + ' with ' + esc(nameOfP(l.tutor_id)) +
             (l.ended_on ? ' <span class="portal-muted portal-small">(stopped ' + esc(formatDate(l.ended_on)) + ')</span>' : '') + ' <button type="button" class="text-button" data-restart="' + esc(l.id) + '">Start again</button></li>'; }).join('') +
-          '</ul></details>' : '');
+          '</ul>') : '');
     }
 
+    // What needs doing comes first, then the week ahead. Everything else is folded underneath.
+    // The Google set-up only sits at the top when there's something to do about it.
     function render(r) {
       root = r;
-      root.innerHTML = googleHtml() + myGoogleHtml() + Pay.registerHtml(who) + '<div class="lessons-layout">' +
-        '<section class="lessons-coming" data-coming>' + comingHtml() + '</section>' +
-        '<section class="lessons-all"><div data-all>' + allHtml() + '</div>' +
-        '<details class="recent" data-keep="lessons-add"' + (active().length ? '' : ' open') + '><summary><h2 class="portal-section-title">Add a weekly lesson</h2></summary>' +
-          '<div class="window"><div class="form">' + formHtml(null) + '</div></div></details></section></div>';
+      var m = D.meet || {}, mine = (m.hosts || {})[me.id], own = myGoogleHtml();
+      var allOk = m.connected && !m.error && m.can_open && !m.open_error && !(flash && flash[2]);
+      var ownOk = !own || (mine && !mine.error && mine.can_open);
+      var top = (allOk ? '' : googleHtml()) + (ownOk ? '' : own), tucked = (allOk ? googleHtml() : '') + (ownOk ? own : '');
+      var waiting = me.role === 'admin' && allOk ? staffList().filter(function (p) { return p.id !== m.by && !(m.hosts || {})[p.id]; }).map(function (p) { return firstName(p.full_name || p.email); }) : [];
+      root.innerHTML = top + Pay.registerHtml(who, 'asks') +
+        '<section class="lessons-coming" data-coming>' + comingHtml() + '</section><div class="folds">' +
+        fold('lessons-all', 'Weekly lessons', active().length ? plural(active().length, 'lesson') + ' every week. Change or stop one here' : 'None yet', '<div data-all>' + allHtml() + '</div>') +
+        fold('lessons-add', 'Add a weekly lesson', 'Choose a student, day and time', '<div class="form">' + formHtml(null) + '</div>', !active().length) +
+        Pay.registerHtml(who, 'record') +
+        (tucked ? fold('lessons-google', 'Google Meet', '<span class="dot-ok" aria-hidden="true"></span>Connected' + (waiting.length ? '. ' + esc(waiting.join(' and ')) + ' still need' + (waiting.length > 1 ? '' : 's') + ' to connect a Google account' : ''), tucked, !!flash) : '') + '</div>';
       flash = null;
     }
+    function again() { keepState(root, function () { render(root); }, true); }
+    function redrawAll() { var box = root.querySelector('[data-all]'); keepState(box, function () { box.innerHTML = allHtml(); }, true); }
 
     function setFlash(result) {
       var m = { connected: ['Google is connected. Meet links will be added within a couple of minutes.', 'success'],
@@ -2355,7 +2420,7 @@
         norefresh: ['Google didn\'t give lasting access. Try again, and tick the calendar box when Google asks.', 'error'],
         noscope: ['Google didn\'t give calendar access. Try again, and tick the box that lets Prime Maths Tutoring see and edit events.', 'error'],
         error: ['Google wasn\'t connected. Please try again.', 'error'] }[result];
-      flash = m || null;
+      flash = m ? m.concat(true) : null;   // true: just back from Google, so show it at the top
     }
 
     function meetCall(action) {
@@ -2388,24 +2453,24 @@
         meetCall(action).then(function (data) {
           if (action === 'connect' || action === 'connect-mine') { location.href = data.url; return; }
           flash = action === 'sync' ? [data && data.errors && data.errors.length ? 'Some updates failed: ' + data.errors[0] : 'Up to date.', data && data.errors && data.errors.length ? 'error' : 'success'] : ['Google disconnected.', 'success'];
-          return reloadMeet().then(function () { render(root); });
-        }).catch(function (err) { mb.disabled = false; flash = [err.message, 'error']; render(root); });
+          return reloadMeet().then(function () { again(); if (action === 'disconnect') root.scrollIntoView({ block: 'start' }); });
+        }).catch(function (err) { mb.disabled = false; flash = [err.message, 'error']; again(); });
         return;
       }
       var ed = e.target.closest('[data-edit]');
-      if (ed) { editing = ed.dataset.edit; root.querySelector('[data-all]').innerHTML = allHtml(); return; }
-      if (e.target.closest('[data-cancel-edit]')) { editing = null; root.querySelector('[data-all]').innerHTML = allHtml(); return; }
+      if (ed) { editing = ed.dataset.edit; redrawAll(); return; }
+      if (e.target.closest('[data-cancel-edit]')) { editing = null; redrawAll(); return; }
       var en = e.target.closest('[data-end]');
       if (en) {
         if (!confirm('Stop these weekly lessons? Future lessons come off everyone\'s calendar. Past ones stay.')) return;
         client.from('lessons').update({ status: 'ended', ended_on: ukNow().key }).eq('id', en.dataset.end).then(check)
-          .then(reloadMeet).then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+          .then(reloadMeet).then(function () { again(); }).catch(function (err) { alert(friendly(err)); });
         return;
       }
       var rs = e.target.closest('[data-restart]');
       if (rs) {
         client.from('lessons').update({ status: 'active', ended_on: null, starts_on: ukNow().key }).eq('id', rs.dataset.restart).then(check)
-          .then(reloadMeet).then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+          .then(reloadMeet).then(function () { again(); }).catch(function (err) { alert(friendly(err)); });
       }
     });
 
@@ -2435,7 +2500,7 @@
       var job = id ? client.from('lessons').update(row).eq('id', id)
         : client.from('lessons').insert(Object.assign(row, { student_id: f.student.value }));
       job.then(check).then(function () { editing = null; return reloadMeet(); })
-        .then(function () { render(root); })
+        .then(function () { again(); })
         .catch(function (err) { say(form, friendly(err), 'error'); });
     });
 
@@ -2453,6 +2518,8 @@
     var open = '';      // the paper being filled in: 'student|course|jun24-1'
     var choosing = '';  // the exam being added or changed: 'student|' or 'student|course'
     var shown = {};     // students whose papers a tutor has opened
+    var more = {};      // which folded lists of papers are open: 'student|course|done' or 'student|course|later'
+    var touched = {};   // sets opened on this visit, so one doesn't jump away as it's finished
     function ready() { return !!(D && D.plans && window.PAPERS && courses().length); }
     // Only this half's courses, so maths and science papers never mix
     function courses() { return window.PAPERS.courses.filter(function (c) { return areaOfText(c.group) === area; }); }
@@ -2549,7 +2616,25 @@
         '<div class="papers-bar" aria-hidden="true"><span style="width:' + (t.done / t.all * 100).toFixed(1) + '%"></span></div></div>' +
         '<p class="portal-muted portal-small">Work from the top down, and keep the newest two sets for timed mocks close to the exam. Tap a paper to tick it off. ' +
           '<a href="' + esc(c.link) + '" target="_blank" rel="noopener">Find the papers on ' + esc(boardName(c)) + '\'s website</a>.</p>' +
-        '<ul class="paper-list">' + c.series.map(function (s) { return seriesRow(sid, c, s, t); }).join('') + '</ul></section>';
+        listsHtml(sid, c, t) + '</section>';
+    }
+    // The next few sets to do are on show. Finished ones and the rest are folded.
+    var NEXT = 4;
+    function listsHtml(sid, c, t) {
+      var id = sid + '|' + c.id + '|', next = [], done = [], later = [];
+      c.series.forEach(function (s) {
+        var full = c.papers.every(function (x) { return t.rows[s.id + '-' + x.id]; });
+        if (full && !touched[id + s.id]) done.push(s);
+        else if (next.length < NEXT || touched[id + s.id]) next.push(s);
+        else later.push(s);
+      });
+      if (later.length === 1) next.push(later.pop());
+      var ul = function (list) { return '<ul class="paper-list">' + list.map(function (s) { return seriesRow(sid, c, s, t); }).join('') + '</ul>'; };
+      var part = function (key, title, list) {
+        return list.length ? '<details class="fold" data-papers-more="' + esc(id + key) + '"' + (more[id + key] ? ' open' : '') + '>' +
+          sum(title, plural(list.length, 'set') + ', ' + esc(list[0].name) + (list.length > 1 ? ' to ' + esc(list[list.length - 1].name) : '')) + '<div class="fold-body">' + ul(list) + '</div></details>' : '';
+      };
+      return part('done', 'Finished', done) + (next.length ? ul(next) : '') + part('later', 'More papers', later);
     }
 
     function html(sid) {
@@ -2571,14 +2656,14 @@
     // On a student's card. The papers are only written out once it's opened, as there can be a lot of students.
     function cardHtml(sid) {
       if (!ready()) return '';
-      return '<details class="papers-details" data-keep="papers-' + esc(sid) + '" data-papers-card="' + esc(sid) + '"' + (shown[sid] ? ' open' : '') + '><summary><strong>Past papers</strong> <span class="portal-muted portal-small">' + esc(sumText(sid)) + '</span></summary>' +
+      return '<details class="papers-details" data-keep="papers-' + esc(sid) + '" data-papers-card="' + esc(sid) + '"' + (shown[sid] ? ' open' : '') + '>' + sum('Past papers', esc(sumText(sid))) + '' +
         '<div data-papers-slot>' + (shown[sid] ? box(sid) : '') + '</div></details>';
     }
 
     // --- What happens when things are pressed ---
     function draw(sid) {
       document.querySelectorAll('[data-papers-for]').forEach(function (b) { if (b.dataset.papersFor === sid && !b.closest('.preview-overlay')) b.innerHTML = html(sid); });
-      document.querySelectorAll('[data-papers-card]').forEach(function (d) { if (d.dataset.papersCard === sid) d.querySelector('summary span').textContent = sumText(sid); });
+      document.querySelectorAll('[data-papers-card]').forEach(function (d) { if (d.dataset.papersCard === sid) d.querySelector('.sum-sub').textContent = sumText(sid); });
     }
     function find(sid, selector) { var b = document.querySelector('[data-papers-for="' + sid + '"]'); return b && b.querySelector(selector); }
     function put(list, row, keys) {
@@ -2589,6 +2674,7 @@
 
     document.addEventListener('toggle', function (e) {
       var d = e.target, sid = d.dataset && d.dataset.papersCard;
+      if (d.dataset && d.dataset.papersMore) more[d.dataset.papersMore] = d.open;
       if (!sid) return;
       shown[sid] = d.open;
       var slot = d.querySelector('[data-papers-slot]');
@@ -2602,6 +2688,7 @@
       if (b.dataset.paperOpen) {
         var key = [sid, b.dataset.course, b.dataset.paperOpen].join('|'), again = open === key, cell = '[data-paper-open="' + b.dataset.paperOpen + '"][data-course="' + b.dataset.course + '"]';
         open = again ? '' : key;
+        if (!b.closest('[data-papers-more]')) touched[[sid, b.dataset.course, b.dataset.paperOpen.split('-')[0]].join('|')] = true;
         draw(sid);
         var f = find(sid, again ? cell : '.paper-form input[name="score"]');
         if (f) f.focus();
@@ -2695,7 +2782,7 @@
         page.querySelector('h1').textContent = 'Hi, ' + firstName(p.full_name);
         page.querySelector('.portal-muted').textContent = c.todo ? plural(c.todo, 'piece') + ' of homework to do.' : 'You\'re all caught up.';
         page.querySelectorAll('.preview-tabs button').forEach(function (b) { b.setAttribute('aria-current', String(b.dataset.ptabShow === tab)); });
-        if (tab === 'homework') StudentViews.homework(body);
+        if (tab === 'homework') { StudentViews.homework(body); body.querySelectorAll('details.hw-card').forEach(function (d) { d.open = true; }); }
         else if (tab === 'papers') body.innerHTML = Papers.box(p.id);
         else if (tab === 'payments') body.innerHTML = Pay.studentHtml();
         else Library.render(body, false);
@@ -2842,11 +2929,12 @@
         return '<div class="wa-row"><a class="btn btn-small btn-wa' + (done ? ' is-done' : '') + '" target="_blank" rel="noopener" data-wa="' + kind + '" data-id="' + esc(b.id) + '" href="https://wa.me/' + num + '?text=' + encodeURIComponent(waText(kind, b)) + '">' + label + '</a>' +
           '<span class="portal-muted portal-small">' + esc(done ? sentText(done) : hint) + '</span></div>';
       }
-      return '<div class="intro-wa"><p class="intro-wa-title">WhatsApp the family</p>' +
+      var sent = [b.wa_confirm_at && 'confirmation', b.wa_reminder_at && 'reminder'].filter(Boolean);
+      return fold('iw-' + b.id, 'WhatsApp the family', sent.length ? 'Done: ' + sent.join(' and ') : 'Confirm the booking, or send a reminder', '<div class="intro-wa">' +
         btn('confirm', '1. Confirm the booking', 'Send now. Asks them to reply YES.', b.wa_confirm_at) +
         btn('reminder', '2. Reminder', 'Send the day before, or that morning.', b.wa_reminder_at) +
         btn('waiting', 'They haven\'t joined', 'Send at the start time if nobody is there.', null) +
-        '<p class="portal-muted portal-small">Each button opens WhatsApp with the message written for you. Check it, then press send.</p></div>';
+        '<p class="portal-muted portal-small">Each button opens WhatsApp with the message written for you. Check it, then press send.</p></div>');
     }
 
     // --- Who's taking each call -------------------------------------------------------------------------
@@ -2860,10 +2948,9 @@
             ? '<button type="button" class="text-button" data-cover="off" data-id="' + esc(b.id) + '">Never mind, I\'ll do it</button>'
             : '<button type="button" class="btn btn-small" data-take data-id="' + esc(b.id) + '">I\'ll take this one</button>') + '</div></div>';
       }
-      return '<div class="intro-owner"><p class="portal-small">' + (mine ? '<strong>This one\'s yours.</strong>' : esc(who) + ' is doing this one.') + '</p>' +
-        '<div class="intro-actions">' + (mine
-          ? '<button type="button" class="text-button" data-cover="on" data-id="' + esc(b.id) + '">Can\'t make it? Ask the others</button>'
-          : '<button type="button" class="btn btn-small btn-ghost" data-take data-id="' + esc(b.id) + '">I\'ll take this one</button>') + '</div></div>';
+      return mine
+        ? '<button type="button" class="text-button" data-cover="on" data-id="' + esc(b.id) + '">Can\'t make it? Ask the others</button>'
+        : '<button type="button" class="btn btn-small btn-ghost btn-cant" data-take data-id="' + esc(b.id) + '">I\'ll take this one</button>';
     }
 
     // --- Their account, made from the booking ----------------------------------------------------------
@@ -2957,7 +3044,8 @@
     });
 
     // --- Bookings -------------------------------------------------------------------------------------
-    function bookingCard(b) {
+    // One line each until opened: who, when, which tutor and what it's for
+    function bookingCard(b, open) {
       var past = new Date(b.ends_at).getTime() < Date.now();
       var mine = b.tutor_id === me.id;
       var facts = [
@@ -2965,21 +3053,21 @@
         ['Parent', b.parent_name], ['Email', b.email], ['Phone', b.phone],
       ].filter(function (f) { return f[1]; });
       var statusText = { booked: past ? 'Needs an update' : 'Booked', done: 'Done', cancelled: 'Cancelled', no_show: 'No show' }[b.status];
-      return '<article class="hw-card intro-card' + (b.status !== 'booked' ? ' is-closed' : '') + (b.status === 'booked' && !past && b.needs_cover ? ' is-cover' : '') + '" data-id="' + esc(b.id) + '">' +
-        '<header><div><h3>' + esc(b.student_name) + '</h3><p class="intro-when">' + esc(whenText(b.starts_at)) + '</p>' +
-        '<p class="portal-muted portal-small">' + (mine ? 'With you' : 'With ' + esc(nameOf(b.tutor_id))) + '</p></div>' +
-        '<span class="chip-status' + (b.status === 'done' ? ' is-marked' : b.status === 'booked' && !past ? ' is-handed-in' : '') + '">' + esc(statusText) + '</span></header>' +
+      var live = b.status === 'booked' && !past, cover = live && b.needs_cover;
+      return '<details class="hw-card intro-card' + (b.status !== 'booked' ? ' is-closed' : '') + (cover ? ' is-cover' : '') + '" data-id="' + esc(b.id) + '" data-keep="ic-' + esc(b.id) + '"' + (open === true ? ' open' : '') + '>' +
+        sum(esc(b.student_name) + ' <span class="intro-when">' + esc(whenText(b.starts_at)) + '</span>',
+          (mine ? 'With you' : 'With ' + esc(nameOf(b.tutor_id))) + (b.subject ? ' &middot; ' + esc(b.subject) : '') + (b.year_group ? ' &middot; ' + esc(b.year_group) : ''),
+          '<span class="chip-status' + (b.status === 'done' ? ' is-marked' : live || b.status === 'booked' ? ' is-handed-in' : '') + '">' + esc(cover ? 'Needs cover' : statusText) + '</span>') +
         '<dl class="intro-facts">' + facts.map(function (f) {
           var v = f[0] === 'Email' ? '<a href="mailto:' + esc(f[1]) + '">' + esc(f[1]) + '</a>' : f[0] === 'Phone' ? '<a href="tel:' + esc(f[1].replace(/[^\d+]/g, '')) + '">' + esc(f[1]) + '</a>' : esc(f[1]);
           return '<div><dt>' + f[0] + '</dt><dd>' + v + '</dd></div>';
         }).join('') + '</dl>' +
-        accountHtml(b) +
-        (b.status === 'booked' && !past && profileOf(b.tutor_id) ? ownerHtml(b) : '') +
         (b.notes ? '<p class="intro-notes"><strong>From the family:</strong> ' + multiline(b.notes) + '</p>' : '') +
-        (b.status === 'booked' && !past ? (b.meet_link
-          ? '<p><a class="btn btn-small" href="' + esc(Lessons.hostLink(b)) + '" target="_blank" rel="noopener">Open Google Meet</a></p>'
-          : '<p class="portal-muted portal-small">No Google Meet link yet. Add your own link under "My intro settings" below, or email one to the family.</p>') : '') +
-        (b.status === 'booked' && !past ? waHtml(b) : '') +
+        (cover && profileOf(b.tutor_id) ? ownerHtml(b) : '') +
+        (live ? '<div class="intro-actions">' + (b.meet_link ? '<a class="btn btn-small" href="' + esc(Lessons.hostLink(b)) + '" target="_blank" rel="noopener">Open Google Meet</a>' : '') +
+          (!cover && profileOf(b.tutor_id) ? ownerHtml(b) : '') + '</div>' +
+          (b.meet_link ? '' : '<p class="portal-muted portal-small">No Google Meet link yet. Add your own link under "My intro settings" below, or email one to the family.</p>') : '') +
+        accountHtml(b) + (live ? waHtml(b) : '') +
         '<form class="intro-notes-form" data-id="' + esc(b.id) + '"><label class="portal-small portal-muted" for="in-' + esc(b.id) + '">Your notes from the call (only tutors see these)</label>' +
         '<textarea id="in-' + esc(b.id) + '" rows="2" data-keep="in-' + esc(b.id) + '">' + esc(b.tutor_notes || '') + '</textarea>' +
         '<div class="intro-actions"><button class="btn btn-small btn-ghost" type="submit">Save notes</button>' +
@@ -2988,7 +3076,7 @@
             '<button type="button" class="text-button" data-status="no_show">No show</button>' +
             (!past ? '<button type="button" class="text-button res-delete" data-status="cancelled">Cancel call</button>' : '')
           : '<button type="button" class="text-button" data-status="booked">Undo</button>') +
-        '</div><p class="form-status" role="status" aria-live="polite"></p></form></article>';
+        '</div><p class="form-status" role="status" aria-live="polite"></p></form></details>';
     }
 
     var whose = 'all';
@@ -3000,14 +3088,15 @@
       var tutors = (D.profiles || []).filter(function (p) { return p.role === 'tutor' || p.role === 'admin'; }).length;
       var needs = (D.intros || []).filter(function (b) { return b.status === 'booked' && new Date(b.ends_at).getTime() <= Date.now(); });
       var older = (D.intros || []).filter(function (b) { return b.status !== 'booked'; }).reverse().slice(0, 20);
+      var show = function (b) { return bookingCard(b, needs.length + list.length === 1 || ask(b) === 1); };
       return '<div class="lessons-head"><h2 class="portal-section-title">Upcoming intro calls</h2>' +
         (tutors > 1 ? '<div class="seg" role="tablist" aria-label="Whose calls">' + [['all', 'Everyone\'s'], ['mine', 'Mine']].map(function (t) {
           return '<button type="button" role="tab" data-whose="' + t[0] + '" aria-selected="' + (whose === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
         '</div><div class="stack">' +
-        (needs.length ? needs.map(bookingCard).join('') : '') +
-        (list.length ? list.map(bookingCard).join('') : '<p class="empty">No intro calls booked yet. When a family books on the website, it shows here and you get a notification.</p>') +
+        needs.map(show).join('') +
+        (list.length ? list.map(show).join('') : '<p class="empty">No intro calls booked yet. When a family books on the website, it shows here and you get a notification.</p>') +
         '</div>' +
-        (older.length ? '<details class="recent" data-keep="intros-older"><summary><h2 class="portal-section-title">Past calls</h2></summary><div class="stack">' + older.map(bookingCard).join('') + '</div></details>' : '');
+        (older.length ? '<div class="folds">' + fold('intros-older', 'Past calls', plural(older.length, 'call'), '<div class="stack">' + older.map(function (b) { return bookingCard(b); }).join('') + '</div>') + '</div>' : '');
     }
 
     // --- My week grid ---------------------------------------------------------------------------------
@@ -3084,15 +3173,15 @@
 
     function render(r) {
       root = r;
-      root.innerHTML = '<div class="intros-layout">' +
-        '<section class="intros-bookings" data-bookings>' + bookingsHtml() + '</section>' +
-        '<section class="intros-hours"><h2 class="portal-section-title">My intro hours</h2>' +
-        '<p class="portal-muted portal-small">Families can book any open slot from 24 hours ahead. Tap a slot to close it or open it just for that day. ' +
-        'Your usual hours are underneath.</p><div data-grid>' + gridHtml() + '</div>' +
-        '<details class="recent" data-keep="intros-pattern" open><summary><h2 class="portal-section-title">Usual weekly hours</h2></summary>' + patternHtml() + '</details>' +
-        '<details class="recent" data-keep="intros-settings"><summary><h2 class="portal-section-title">My intro settings</h2></summary>' + settingsFormHtml() + '</details>' +
-        '</section></div>';
+      var days = [1, 2, 3, 4, 5, 6, 0].filter(function (d) { return D.rules.some(function (x) { return x.weekday === d; }); }).length;
+      var s = D.tutorSettings, takes = Object.keys(AREAS).filter(function (a) { return (s.intro_areas || ['maths']).indexOf(a) >= 0; }).map(function (a) { return AREAS[a].name.toLowerCase(); });
+      root.innerHTML = '<section class="intros-bookings" data-bookings>' + bookingsHtml() + '</section>' +
+        '<div class="folds intros-hours">' + fold('intros-hours', 'My intro hours', days ? 'Open for bookings ' + (days === 7 ? 'every day' : plural(days, 'day') + ' a week') : 'No hours set yet, so families can\'t book with you',
+          '<p class="portal-muted portal-small">Families can book any open slot from 24 hours ahead. Tap a slot to close it or open it just for that day.</p><div data-grid>' + gridHtml() + '</div>' +
+          fold('intros-pattern', 'Usual weekly hours', 'The same every week, until you change them', patternHtml(), !days), !days) +
+        fold('intros-settings', 'My intro settings', s.takes_intros ? 'Taking ' + esc(takes.join(' and ')) + ' intro calls' : 'Not taking intro calls at the moment', settingsFormHtml()) + '</div>';
     }
+    function again() { keepState(root, function () { render(root); }, true); }
     function renderBookings() {
       var box = root && root.querySelector('[data-bookings]');
       if (box) keepState(box, function () { box.innerHTML = bookingsHtml(); });
@@ -3133,7 +3222,7 @@
       var rm = e.target.closest('.pattern-remove');
       if (rm) {
         client.from('availability_rules').delete().eq('id', rm.dataset.rule).then(check).then(reloadHours)
-          .then(function () { render(root); }).catch(function (err) { alert(friendly(err)); });
+          .then(function () { again(); }).catch(function (err) { alert(friendly(err)); });
         return;
       }
 
@@ -3203,7 +3292,7 @@
         if (clash) return say(form, 'That overlaps hours you already have. Remove those first, or pick other times.', 'error');
         say(form, 'Saving…');
         client.from('availability_rules').insert(days.map(function (d) { return { tutor_id: me.id, weekday: d, start_time: from, end_time: to }; }))
-          .then(check).then(reloadHours).then(function () { render(root); }).catch(function (err) { say(form, friendly(err), 'error'); });
+          .then(check).then(reloadHours).then(function () { again(); }).catch(function (err) { say(form, friendly(err), 'error'); });
       }
       if (form.classList.contains('intro-settings')) {
         e.preventDefault();
@@ -3711,7 +3800,7 @@
     var isStudent = !!form.querySelector('.tutor-select');
     if (isStudent) {
       var email = form.querySelector('.parent-email').value.trim();
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say(form, 'That parent email doesn\'t look right.', 'error');
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { unfold(form.querySelector('.parent-email')); return say(form, 'That parent email doesn\'t look right.', 'error'); }
       update.subjects = Array.prototype.map.call(form.querySelectorAll('.chips:not(.also-tutors) input:checked'), function (i) { return i.value; });
       update.tutor_id = form.querySelector('.tutor-select').value || null;
       if (form.querySelector('.also-tutors')) {
@@ -3749,7 +3838,7 @@
       return refresh().then(function () {
         var again = document.querySelector('.student-form[data-id="' + id + '"]');
         var left = isStudent ? (D.lessons || []).filter(function (l) { return l.student_id === id && l.status === 'active' && teamOf(profileOf(id)).indexOf(l.tutor_id) < 0; })[0] : null;
-        if (again) say(again, 'Saved.' + (left ? ' Their weekly lesson is still with ' + firstName(nameOf(left.tutor_id)) + '. Press "Change" on it in Lessons to move it.' : ''), 'success');
+        if (again) say(again, 'Saved.' + (left ? ' Their weekly lesson is still with ' + firstName(nameOf(left.tutor_id)) + '. In Lessons, open "Weekly lessons", then More and Change, to move it.' : ''), 'success');
       });
     }).catch(function (err) {
       busy(form, false);

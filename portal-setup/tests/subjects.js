@@ -78,7 +78,12 @@ const server = http.createServer((q, r) => {
     return page;
   };
   const go = (p, half) => p.locator(`[data-area-go="${half}"]:visible`).click();
-  const tabTo = (p, tab) => p.locator(`.app-tabs [data-tab=${tab}]:visible`).click();
+  // To mark is inside Homework, and the templates are inside Resources
+  const tabTo = async (p, tab) => {
+    const inside = { marking: 'homework', templates: 'resources' }[tab];
+    if (inside) await p.locator(`.app-tabs [data-tab=${inside}]:visible`).click();
+    await p.locator(`${inside ? '.sub-tabs' : '.app-tabs'} [data-tab=${tab}]:visible`).click();
+  };
   const seen = (p, sel) => p.locator(sel).isVisible();
   const area = (p) => p.evaluate(() => document.documentElement.dataset.area);
   const fits = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -121,13 +126,13 @@ const server = http.createServer((q, r) => {
     // ---- An admin ----
     p = await at('as=t1'); ok('admins choose too', await seen(p, '#view-choose') && /1 piece to mark/.test(await p.locator('.area-card[data-area-go=science]').innerText())); await picture(p, 'choose');
     await go(p, 'science'); await tabTo(p, 'students');
-    const names = async () => (await p.locator('.student-sum-name').allInnerTexts()).join();
+    const names = async () => (await p.locator('.student-card > summary .sum-title').allInnerTexts()).join();
     await p.click('[data-stu-whose=all]');
     ok('science students, anyone with no subjects, and the tutors', await names() === 'Dee Blank,Sam Taylor,Cal Example,Max Maths,Phy Tutor' || !/Bea/.test(await names()) && /Sam/.test(await names()) && /Cal/.test(await names()) && /Dee/.test(await names()), await names());
     ok('says how many are in the other half', /1 more in Maths/.test(await p.locator('#staff-students .lessons-head').innerText()));
     const chips = await p.locator('.student-card', { hasText: 'Sam Taylor' }).locator('.chips:not(.also-tutors)').first().textContent();
     ok('every subject is on the card', ['Maths', 'Further Maths', 'Biology', 'Chemistry', 'Physics', 'Combined Science'].every((x) => chips.includes(x)), chips);
-    const tutor = p.locator('.student-card', { has: p.locator('.student-sum-name', { hasText: 'Max Maths' }) }); await tutor.locator('summary').first().click();
+    const tutor = p.locator('.student-card', { has: p.locator('.sum-title', { hasText: 'Max Maths' }) }); await tutor.locator('summary').first().click();
     await tutor.locator('.teaches label', { hasText: /^Physics$/ }).click(); await tutor.locator('.teaches label', { hasText: /^Maths$/ }).click(); await tutor.locator('button[type=submit]').click(); await p.waitForTimeout(200);
     ok('saves what a tutor teaches', await p.evaluate(() => window.__T.profiles.find((x) => x.id === 't2').subjects.join()) === 'maths,physics');
     ok('five sciences to add a student with', await p.locator('#add-subject option').filter({ hasText: /Biology|Chemistry|Physics|Science/ }).count() === 5);

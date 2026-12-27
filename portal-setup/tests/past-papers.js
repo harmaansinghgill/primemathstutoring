@@ -55,15 +55,19 @@ const server = http.createServer((q, r) => {
   fs.readFile(path.join(ROOT, path.normalize(p)), (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' }); r.end(b); });
 }).listen(0, async () => {
   const browser = await chromium.launch();
+  // Only the next few sets are on show; the rest are in a fold
+  const unfold = async (p) => { const shut = p.locator('[data-papers-more]:not([open]) > summary'); while (await shut.count()) await shut.first().click(); };
   const open = async (query, tab, width = 1100, at = '2027-01-15T16:20:00Z') => {
     const page = await (await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Europe/London', locale: 'en-GB' })).newPage();
     page.on('pageerror', (e) => ok('no errors on the page', false, e.stack.split('\n').slice(0, 3).join(' ')));
+    page.setDefaultTimeout(6000);
     page.on('dialog', (d) => d.accept());
     await page.clock.setFixedTime(new Date(at));
     await page.goto(`http://localhost:${server.address().port}/portal?${query}`);
     const nav = query.includes('as=t1') ? '#staff-tabs' : '#student-tabs';
     await page.waitForSelector(nav + ' [data-tab=homework]');
     if (tab) await page.click(`${nav} [data-tab=${tab}]`);
+    if (tab === 'papers') await unfold(page);
     return page;
   };
   const picture = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(OUT, name + '.png'), fullPage: true }); };
@@ -93,6 +97,10 @@ const server = http.createServer((q, r) => {
   ok('days to each exam', (await box.locator('.exam-days').allTextContents()).join() === '131 days,145 days,152 days', await box.locator('.exam-days').allTextContents());
   ok('dates', /Wed 26 May, afternoon/.test(await box.textContent()) && /Wed 9 Jun/.test(await box.textContent()));
   ok('nothing done yet', /0 of 40 papers done, 40 left/.test(await box.textContent()));
+
+  // Folding: four sets on show, the rest tucked away
+  ok('next four sets on show', await box.locator('.papers-card > .paper-list > li').count() === 4 && !(await box.locator(cell('jun24-1')).isVisible()));
+  await unfold(p);
 
   // Ticking off papers
   await box.locator(cell('jun24-1')).click();
@@ -146,14 +154,14 @@ const server = http.createServer((q, r) => {
   const card = p.locator('.student-card', { hasText: 'Sam Taylor' }), papers = card.locator('.papers-details');
   await card.locator('summary').first().click();
   ok('summary on the card', /5 of 40 done, next exam in 131 days/.test(await papers.textContent()), await papers.textContent());
-  await papers.locator('summary').click(); await papers.locator('.paper-list').waitFor();
+  await papers.locator('summary').first().click(); await papers.locator('.papers-card > .paper-list').first().waitFor(); await unfold(p);
   ok("tutor sees the student's scores", /61\/100/.test(await papers.textContent()));
   await papers.locator(cell('jun22-1')).click(); await papers.locator('[name=score]').fill('80'); await papers.locator('.paper-form [type=submit]').click(); await papers.locator('.paper-form').waitFor({ state: 'detached' });
   ok('tutor adds a score for them', await p.evaluate(() => __T.paper_scores.some((x) => x.student_id === 's1' && x.paper === 'jun22-1' && x.score === 80)));
-  ok('card line keeps up', /6 of 40 done/.test(await papers.locator('summary').textContent()));
+  ok('card line keeps up', /6 of 40 done/.test(await papers.locator('summary').first().textContent()));
   await picture(p, '4-tutor');
-  await p.fill('#name-s1', 'Sam T'); await card.locator('.student-form [type=submit]').click(); await p.waitForTimeout(150);
-  ok('saving the card still works', await p.locator('.papers-details[open] .paper-list').count() === 1);
+  await card.locator('.student-form .fold > summary').first().click(); await p.fill('#name-s1', 'Sam T'); await card.locator('.student-form [type=submit]').click(); await p.waitForTimeout(150);
+  ok('saving the card still works', await p.locator('.papers-details[open] .paper-list').count() >= 1);
   await p.setViewportSize({ width: 390, height: 900 }); ok('tutor view fits a phone', await fits(p));
   await p.setViewportSize({ width: 1100, height: 900 }); await p.click('#staff-tabs [data-tab=intros]'); await p.waitForTimeout(100);
   const preview = p.locator('[data-acct-preview]').first();

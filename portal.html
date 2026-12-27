@@ -189,21 +189,30 @@
         <p class="portal-muted" id="staff-summary"></p>
       </div>
       <nav class="pill-tabs app-tabs" id="staff-tabs" aria-label="Tutor area">
-        <button type="button" data-tab="homework" aria-current="true">Homework</button>
-        <button type="button" data-tab="marking">To mark <span class="badge" data-badge="marking" hidden></span></button>
+        <button type="button" data-tab="homework" aria-current="true">Homework <span class="badge" data-badge="marking" hidden></span></button>
         <button type="button" data-tab="messages">Messages <span class="badge" data-badge="messages" hidden></span></button>
         <button type="button" data-tab="lessons">Lessons <span class="badge" data-badge="lessons" hidden></span></button>
         <button type="button" data-tab="intros">Intro calls <span class="badge" data-badge="intros" hidden></span></button>
         <button type="button" data-tab="students">Students</button>
         <button type="button" data-tab="resources">Resources</button>
-        <button type="button" data-tab="templates">Templates</button>
         <button type="button" data-tab="settings">Settings</button>
       </nav>
+      <!-- Some tabs hold more than one page. These switches show which one you're on. -->
+      <div class="seg sub-tabs" role="tablist" aria-label="Homework" id="hw-views" data-group="homework">
+        <button type="button" role="tab" data-tab="homework" aria-selected="true">All homework</button>
+        <button type="button" role="tab" data-tab="marking" aria-selected="false">To mark <span class="badge" data-badge="marking" hidden></span></button>
+      </div>
+      <div class="seg sub-tabs" role="tablist" aria-label="Resources" id="res-views" data-group="resources" hidden>
+        <button type="button" role="tab" data-tab="resources" data-res-view="library" aria-selected="true">Tutor library</button>
+        <button type="button" role="tab" data-tab="resources" data-res-view="shared" aria-selected="false">Shared with students</button>
+        <button type="button" role="tab" data-tab="templates" aria-selected="false">Templates</button>
+      </div>
 
       <div class="app-panel" id="t-homework">
-        <div class="portal-grid portal-grid-wide">
-          <div class="window">
-            <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Set homework</span></div>
+        <div class="stack">
+          <details class="fold fold-main" id="hw-new">
+            <summary class="sum"><span class="sum-main"><span class="sum-title">Set new homework</span><span class="sum-sub">Add a worksheet, choose a due date and pick who it's for</span></span></summary>
+            <div class="fold-body">
             <form class="form" id="hw-form" novalidate>
               <div class="field-row">
                 <div class="field">
@@ -267,7 +276,8 @@
               <button class="btn btn-block" type="submit">Set homework</button>
               <p class="form-status" role="status" aria-live="polite"></p>
             </form>
-          </div>
+            </div>
+          </details>
           <section aria-labelledby="hw-list-title">
             <h2 class="portal-section-title" id="hw-list-title">Homework you've set</h2>
             <div id="staff-homework" class="stack"></div>
@@ -280,7 +290,7 @@
 
       <div class="app-panel" id="t-students" hidden>
         <details class="portal-note" id="add-student">
-          <summary><h2>Add a student</h2></summary>
+          <summary class="sum"><span class="sum-main"><span class="sum-title">Add a student</span></span></summary>
           <p>If they booked an intro call on the website, use <strong>Set up their account</strong> on the call instead (Intro calls tab), as it fills all this in for you. Otherwise:</p>
           <form class="form" id="add-student-form" novalidate>
             <div class="field-row">
@@ -310,16 +320,11 @@
       </div>
 
       <div class="app-panel" id="t-resources" hidden>
-        <div class="seg" role="tablist" aria-label="Which resources" id="res-views">
-          <button type="button" role="tab" data-res-view="library" aria-selected="true">Tutor library</button>
-          <button type="button" role="tab" data-res-view="shared" aria-selected="false">Shared with students</button>
-        </div>
-
         <!-- Only tutors see this: every lesson's slides, homework and plan, and who each one is shared with -->
         <div id="res-library" class="stack">
           <div id="staff-library"></div>
           <details class="portal-note share-box" id="bank-add">
-            <summary><h2>Add a file to the library</h2></summary>
+            <summary class="sum"><span class="sum-main"><span class="sum-title">Add a file to the library</span></span></summary>
             <form class="form" id="bank-form" novalidate>
               <div class="field-row">
                 <div class="field">
@@ -355,7 +360,7 @@
 
         <div id="res-shared" class="stack" hidden>
         <details class="portal-note share-box" id="res-share">
-          <summary><h2>Share a file</h2></summary>
+          <summary class="sum"><span class="sum-main"><span class="sum-title">Share a file</span></span></summary>
           <form class="form" id="res-form" novalidate>
             <div class="field-row">
               <div class="field">

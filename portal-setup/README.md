@@ -19,7 +19,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 
 **Tutors and admins**
 - **Homework**: set it (with a worksheet, self-marking and answers), see who has handed in, mark it, change a due date, and comment on each student's work.
-- **To mark**: everything handed in and waiting, oldest first, with the mark form right there.
+- **Homework**, then **To mark**: everything handed in and waiting, oldest first. Tap one to open it and mark it.
 - **Messages**: every student's conversation, with unread counts.
 - **Intro calls**: every free intro call booked on the website, with the family's details, a place for notes from the call, and buttons to mark it done, a no show or cancelled. Underneath, **My intro hours**: a week grid to close a slot or open an extra one, your usual weekly hours, your own Google Meet link for intro calls, and a switch to stop taking intros (for holidays).
 - **Students**: name, subjects, their tutor, a parent or guardian to email updates to, and private tutor notes that students never see. Each card also has the student's **Past papers**, which tutors can fill in for them.
@@ -67,7 +67,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `tutor-library.sql` | Part 14: the tutor library. Slides, homework and lesson plans only tutors can see, shared with one student at a time |
 | `meet-open.sql` | Part 15: Meet links that let people straight in, whichever account they're signed in to |
 | `meet-hosts.sql` | Part 16: tutors host their own calls on their own Google account |
-| `message-templates.sql` | Part 17: the messages in the tutors' Templates tab |
+| `message-templates.sql` | Part 17: the messages under Resources, then Templates |
 | `lesson-cover.sql` | Part 18: more than one tutor for a student, and another tutor taking one lesson |
 | `free-lesson-credits.sql` | Part 19: free lessons owed, e.g. for recommending a friend. Set it on the student's card; the next lesson marked as happened uses one and isn't charged |
 | `past-papers.sql` | Part 20: the past paper tracker. Which exams a student is taking, and the papers they've done with their scores |
@@ -89,7 +89,7 @@ Every booking goes to a free tutor straight away (whoever has had the fewest int
 Once a family books, three things remind them:
 
 1. **The Google Calendar invitation**, sent by Google straight away from the connected account, with the Meet link. It asks them to click Yes.
-2. **WhatsApp, sent by the tutor.** Each upcoming call in the **Intro calls** tab has three buttons, and each opens WhatsApp with the message already written to the family's mobile. Check it, then press send:
+2. **WhatsApp, sent by the tutor.** Open an upcoming call in the **Intro calls** tab, then **WhatsApp the family**: there are three buttons, and each opens WhatsApp with the message already written to the family's mobile. Check it, then press send:
    - **1. Confirm the booking:** send as soon as it's booked. It asks them to reply YES.
    - **2. Reminder:** send the day before, or that morning.
    - **They haven't joined:** send at the start time if nobody is there.
@@ -240,7 +240,7 @@ What matters is how much notice they gave and why. Both are saved with the lesso
 - The tutor always makes the final call: **Don't charge**, or **Charge as a late cancellation**. The fee box starts
   at the default fee and can be changed for that one lesson (up to the lesson price; £0 means not charged). It's
   taken from 10am the day after, and labelled "late cancellation" on the family's receipt.
-- **The default fee** is set by an admin at the bottom of the Lessons tab's register: a percentage of the lesson price
+- **The default fee** is set by an admin under **Lesson register and payments** in the Lessons tab: a percentage of the lesson price
   (100% to start with). Families see it in their Payments tab and when they cancel late. **It happened after all**
   and **Undo the cancellation** are there too.
 - Families see all of this in their Payments tab, along with a line about the 24-hour rule.
@@ -329,7 +329,7 @@ what) and `tests/past-papers.js` (the page itself).
 
 ## Message templates
 
-The **Templates** tab has a ready-written message for most things a tutor sends: after an intro call, payments, cancellations,
+**Templates** (in the **Resources** tab) has a ready-written message for most things a tutor sends: after an intro call, payments, cancellations,
 statements, hours, progress, reviews and the tricky ones.
 
 - Choose the student (and the month, for statements and hours) and names, prices, times and lessons fill themselves in.
