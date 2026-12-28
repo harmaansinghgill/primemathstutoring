@@ -8,10 +8,10 @@
 //   POST {action:"setup", student_id?}   a student (for themselves) or a tutor (for any student): returns
 //                                         the address of Stripe's secure page for setting up payments
 //   GET  ?done=cs_...                    Stripe, when the family has finished: saves it, shows "thank you"
-//   POST {action:"run"}                  the scheduler (x-pmt-secret): charges lessons marked as happened (or late cancellations),
+//   POST {action:"run"}                  the scheduler (x-pmt-secret): charges lessons an hour after they're marked as happened (or late cancellations),
 //                                         and checks on Direct Debits still going through
 //   POST {action:"refund", session_id}   an admin: refunds a paid lesson
-//   POST {action:"charge", session_id}   an admin: charges one marked lesson now, without waiting for 10am the next day
+//   POST {action:"charge", session_id}   an admin: charges one marked lesson now, without waiting the hour
 //   POST {action:"retry", session_id}    an admin: tries a failed payment again at the next run
 //   POST {action:"info"}                 anyone: whether Stripe is in test mode
 //
@@ -192,13 +192,13 @@ const ukDate = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe
 
 // Only families who are set up to pay are picked, so lessons waiting on anyone else can't fill the 25 places.
 // A lesson claimed over an hour ago with nothing to show for it was cut off half way: it's looked at again.
-// With a lesson's id, only that lesson is charged, whatever the time (an admin pressed "Charge now").
+// Lessons go out an hour after they're confirmed, or an hour after the family sets up payments if that's later.
+// With a lesson's id, only that lesson is charged, straight away (an admin pressed "Charge now").
 async function chargeDue(only: string | null = null) {
   const rows = await sql`
     update public.lesson_sessions s set charge_claimed_at = now()
     from public.billing_accounts b, public.profiles p
     where b.student_id = s.student_id and b.status = 'active' and b.livemode = ${LIVE} and p.id = s.student_id and p.hourly_rate_pence > 0
-      and (${only}::uuid is not null or extract(hour from now() at time zone 'Europe/London') >= 10)
       and s.id in (
         select w.id from public.lesson_sessions w
         join public.billing_accounts wb on wb.student_id = w.student_id and wb.status = 'active' and wb.livemode = ${LIVE}
@@ -206,7 +206,7 @@ async function chargeDue(only: string | null = null) {
         where w.status in ('happened', 'late_cancel') and w.charge_status is null
           and (w.charge_claimed_at is null or w.charge_claimed_at < now() - interval '1 hour')
           and (${only}::uuid is null or w.id = ${only}::uuid) and w.starts_at <= now()
-          and (${only}::uuid is not null or (w.starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date)
+          and (${only}::uuid is not null or greatest(w.marked_at, wb.set_up_at, w.created_at) <= now() - interval '1 hour')
         order by w.starts_at limit 25 for update of w skip locked)
     returning s.*, b.stripe_customer_id, b.payment_method_id, b.method_type, b.mandate_id, p.hourly_rate_pence, p.full_name`;
   let charged = 0;

@@ -75,6 +75,7 @@ Each person gets at most one email every couple of minutes, listing everything n
 | `lesson-cover.sql` | Part 18: more than one tutor for a student, and another tutor taking one lesson |
 | `free-lesson-credits.sql` | Part 19: free lessons owed, e.g. for recommending a friend. Set it on the student's card; the next lesson marked as happened uses one and isn't charged |
 | `past-papers.sql` | Part 20: the past paper tracker. Which exams a student is taking, and the papers they've done with their scores |
+| `charge-timing.sql` | Part 21: lessons are charged about an hour after they're confirmed |
 | `functions/student-account/` | The Edge Function that makes a student's login from their intro booking, gives a new password, or deletes an unused account |
 
 **How intro booking works.** The booking page (`book.html` and `booking.js`) asks for the family's details, then shows every free 30 minute slot for the next three weeks, from 24 hours ahead. A slot is free if at least one tutor who takes intros has it open and isn't already booked. When a family picks one, the call goes to whichever free tutor has had the fewest intros in the last 30 days, and that tutor gets a notification. Two people can never book the same tutor at the same time. The website can only see the times, never who is free or anyone's details. A copy of every booking also goes to the inbox through Web3Forms, as before. New tutors start with suggested hours (weekday evenings 5pm to 9pm, weekends 9am to 6pm) but aren't offered to families until they tick **Take intro calls** in the Intro calls tab, so they can set their real hours first.
@@ -220,13 +221,14 @@ sends back, like "Direct Debit, account ending 2345".
 2. On Stripe's page the family chooses **Direct Debit** (UK bank account), a card, Apple Pay or Google Pay.
 3. After each weekly lesson the tutor is asked "Did Sam's lesson happen?" (a notification and a list at the top of the
    **Lessons** tab). Press **Yes, it happened** or **No, didn't happen**.
-4. From 10am the next morning, every lesson marked as happened is charged: price per hour times the lesson length.
+4. About an hour later, every lesson marked as happened is charged (or an hour after the family sets up payments, if that's later): price per hour times the lesson length.
    Lessons marked as didn't happen are never charged.
 5. A Direct Debit takes about three working days to clear; the register shows "Direct Debit going through" until then.
    If a payment fails, the tutor and admins are told. An admin can **Try again**, or press **Don't charge**.
 6. To refund a paid lesson, an admin presses **Refund** in the register.
-7. **Lesson register and payments** (Lessons tab) shows an admin every tutor's lessons: who said it happened and when, and when it was
-   charged. **Charge now** takes a marked lesson's payment straight away. Lessons another tutor hasn't confirmed are at the top.
+7. **Lesson register and payments** (Lessons tab) shows an admin every tutor's lessons in two halves. **Active** is anything waiting to be
+   confirmed or paid, with who confirmed it and when the payment goes out; **Charge now** takes it straight away. **Done** is
+   paid, free, refunded, or cancelled without a charge.
 
 **Cancellations** (Part 9, `cancellations.sql`)
 
@@ -245,7 +247,7 @@ What matters is how much notice they gave and why. Both are saved with the lesso
   - anything else with less than 24 hours' notice, or none: charge
 - The tutor always makes the final call: **Don't charge**, or **Charge as a late cancellation**. The fee box starts
   at the default fee and can be changed for that one lesson (up to the lesson price; £0 means not charged). It's
-  taken from 10am the day after, and labelled "late cancellation" on the family's receipt.
+  taken about an hour later (never before the lesson time), and labelled "late cancellation" on the family's receipt.
 - **The default fee** is set by an admin under **Lesson register and payments** in the Lessons tab: a percentage of the lesson price
   (100% to start with). Families see it in their Payments tab and when they cancel late. **It happened after all**
   and **Undo the cancellation** are there too.
