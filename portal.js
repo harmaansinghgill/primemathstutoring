@@ -129,7 +129,12 @@
 
   client.auth.onAuthStateChange(function (event) {
     if (event === 'PASSWORD_RECOVERY') { passwordReturn = null; show('password'); }
-    if (event === 'SIGNED_OUT') { stopLive(); me = null; D = null; ALL = null; bank = null; remember(null); setAccount(null); show('login'); }
+    if (event === 'SIGNED_OUT') {
+      var wasIn = !!me;
+      stopLive(); me = null; D = null; ALL = null; bank = null; remember(null); setAccount(null); show('login');
+      // Start the page afresh, so nothing of theirs is left on it for the next person on this computer
+      if (wasIn) location.replace(location.pathname);
+    }
   });
 
   client.auth.getSession().then(function (res) {
@@ -281,20 +286,21 @@
       .then(function (res) { bank = res.error ? null : res.data; });
   }
   function load() {
+    var who = me.id;
     var q = [
-      client.from('homework').select('*').order('created_at', { ascending: false }),
-      client.from('submissions').select('*'),
-      client.from('homework_answers').select('*'),
+      fetchAll(function () { return client.from('homework').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }); }),
+      fetchAll(function () { return client.from('submissions').select('*').order('id', { ascending: true }); }),
+      fetchAll(function () { return client.from('homework_answers').select('*').order('homework_id', { ascending: true }); }),
       fetchAll(function () { return client.from('resources').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }); }),
-      client.from('messages').select('*').order('created_at', { ascending: true }),
+      fetchAll(function () { return client.from('messages').select('*').order('created_at', { ascending: true }).order('id', { ascending: true }); }),
       client.from('thread_reads').select('*'),
       client.from('notifications').select('*').order('created_at', { ascending: false }).limit(60),
       client.from('notification_prefs').select('*').eq('user_id', me.id),
     ];
     if (staff) q.push(
-      client.from('profiles').select('*').order('full_name', { ascending: true }),
-      client.from('homework_students').select('*'),
-      client.from('tutor_notes').select('*'),
+      fetchAll(function () { return client.from('profiles').select('*').order('full_name', { ascending: true }).order('id', { ascending: true }); }),
+      fetchAll(function () { return client.from('homework_students').select('*').order('homework_id', { ascending: true }).order('student_id', { ascending: true }); }),
+      fetchAll(function () { return client.from('tutor_notes').select('*').order('student_id', { ascending: true }); }),
       client.from('intro_bookings').select('*').gte('starts_at', new Date(Date.now() - 30 * 86400000).toISOString()).order('starts_at', { ascending: true }),
       client.from('availability_rules').select('*').eq('tutor_id', me.id).order('start_time', { ascending: true }),
       client.from('availability_changes').select('*').eq('tutor_id', me.id).gte('starts_at', new Date(Date.now() - 86400000).toISOString()),
@@ -313,6 +319,7 @@
       fetchAll(function () { return client.from('paper_scores').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }).order('paper', { ascending: true }); }),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
+      if (!me || me.id !== who) return new Promise(function () {});   // they logged out while it was loading, so stop here
       var r = all[0];
       var answers = {};
       check(r[2]).forEach(function (a) { answers[a.homework_id] = a; });
@@ -401,13 +408,21 @@
 
   // --- Keeping state when a section is redrawn ----------------------------------------------------
   // Anything with data-keep keeps its open/closed state or typed text, and focus stays where it was.
+  // Only boxes someone has changed are kept. The rest show what's just been loaded, which another tutor may have saved.
   // With foldsOnly, only what's open is kept, so a form that has just been saved starts empty again.
+  function changed(el) {
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (el.tagName !== 'SELECT') return el.value !== el.defaultValue.replace(/\r\n?/g, '\n');
+    var was = 0;
+    Array.prototype.forEach.call(el.options, function (o, i) { if (o.defaultSelected) was = i; });
+    return el.selectedIndex !== was;
+  }
   function keepState(root, draw, foldsOnly) {
     var saved = {}, focusKey = null, sel = null;
     root.querySelectorAll('[data-keep]').forEach(function (el) {
       var k = el.dataset.keep;
       if (el.tagName === 'DETAILS') saved[k] = { open: el.open };
-      else if (!foldsOnly && el.type !== 'file' && 'value' in el) saved[k] = { value: el.value };
+      else if (!foldsOnly && el.type !== 'file' && 'value' in el && changed(el)) saved[k] = { value: el.value };
       if (el === document.activeElement) {
         focusKey = k;
         try { sel = [el.selectionStart, el.selectionEnd]; } catch (e) { sel = null; }
@@ -417,7 +432,7 @@
     root.querySelectorAll('[data-keep]').forEach(function (el) {
       var s = saved[el.dataset.keep];
       if (!s) return;
-      if ('open' in s) el.open = s.open; else if (s.value != null && s.value !== '') el.value = s.value;
+      if ('open' in s) el.open = s.open; else el.value = s.value;
     });
     if (focusKey) {
       var f = root.querySelector('[data-keep="' + focusKey + '"]');
@@ -636,12 +651,17 @@
   // New messages and notifications arrive straight away where Supabase Realtime is available,
   // and every minute otherwise.
   var liveTimer = null;
-  // Safe to redraw a tab unless someone is typing in it or has chosen a file to upload
+  // Safe to redraw a tab unless someone is typing in it, has chosen a file to upload, or has left something half done:
+  // a pop-out form still open, or a box or tick changed and not saved (data-keep ones look after themselves)
   function safeToRedraw(root) {
     if (!root || root.hidden) return false;
     var active = document.activeElement;
     if (active && root.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return false;
-    return !Array.prototype.some.call(root.querySelectorAll('input[type="file"]'), function (i) { return i.files && i.files.length; });
+    if (root.querySelector('.cancel-form, .acct-form, .pay-share, [data-tpl-form]')) return false;
+    return !Array.prototype.some.call(root.querySelectorAll('input, textarea, select'), function (i) {
+      if (i.type === 'file') return i.files && i.files.length;
+      return !i.dataset.keep && !i.closest('[inert]') && changed(i);
+    });
   }
   function liveSoon() {
     clearTimeout(liveTimer);
@@ -816,7 +836,7 @@
       var since = read ? read.last_read_at : '1970-01-01';
       return list.map(function (m) {
         var mine = m.sender_id === me.id;
-        var hw = !hwId && m.homework_id ? homeworkById(m.homework_id) : null;
+        var hw = !hwId && m.homework_id ? by(ALL.homework, 'id', m.homework_id)[0] : null;   // it may be in the other half
         return '<div class="msg' + (mine ? ' is-mine' : '') + (!mine && m.created_at > since ? ' is-new' : '') + '">' +
           '<p class="msg-meta"><strong>' + esc(nameOf(m.sender_id)) + '</strong> <time datetime="' + esc(m.created_at) + '">' + esc(formatWhen(m.created_at)) + '</time></p>' +
           (hw ? '<button type="button" class="msg-about" data-hw="' + esc(hw.id) + '">About: ' + esc(hw.title) + '</button>' : '') +
