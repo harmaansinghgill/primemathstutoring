@@ -11,6 +11,7 @@
 //   POST {action:"run"}                  the scheduler (x-pmt-secret): charges lessons marked as happened (or late cancellations),
 //                                         and checks on Direct Debits still going through
 //   POST {action:"refund", session_id}   an admin: refunds a paid lesson
+//   POST {action:"charge", session_id}   an admin: charges one marked lesson now, without waiting for 10am the next day
 //   POST {action:"retry", session_id}    an admin: tries a failed payment again at the next run
 //   POST {action:"info"}                 anyone: whether Stripe is in test mode
 //
@@ -191,19 +192,21 @@ const ukDate = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe
 
 // Only families who are set up to pay are picked, so lessons waiting on anyone else can't fill the 25 places.
 // A lesson claimed over an hour ago with nothing to show for it was cut off half way: it's looked at again.
-async function chargeDue() {
+// With a lesson's id, only that lesson is charged, whatever the time (an admin pressed "Charge now").
+async function chargeDue(only: string | null = null) {
   const rows = await sql`
     update public.lesson_sessions s set charge_claimed_at = now()
     from public.billing_accounts b, public.profiles p
     where b.student_id = s.student_id and b.status = 'active' and b.livemode = ${LIVE} and p.id = s.student_id and p.hourly_rate_pence > 0
-      and extract(hour from now() at time zone 'Europe/London') >= 10
+      and (${only}::uuid is not null or extract(hour from now() at time zone 'Europe/London') >= 10)
       and s.id in (
         select w.id from public.lesson_sessions w
         join public.billing_accounts wb on wb.student_id = w.student_id and wb.status = 'active' and wb.livemode = ${LIVE}
         join public.profiles wp on wp.id = w.student_id and wp.hourly_rate_pence > 0
         where w.status in ('happened', 'late_cancel') and w.charge_status is null
           and (w.charge_claimed_at is null or w.charge_claimed_at < now() - interval '1 hour')
-          and (w.starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date
+          and (${only}::uuid is null or w.id = ${only}::uuid) and w.starts_at <= now()
+          and (${only}::uuid is not null or (w.starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date)
         order by w.starts_at limit 25 for update of w skip locked)
     returning s.*, b.stripe_customer_id, b.payment_method_id, b.method_type, b.mandate_id, p.hourly_rate_pence, p.full_name`;
   let charged = 0;
@@ -323,6 +326,15 @@ Deno.serve(async (req) => {
       await stripe('POST', 'refunds', { payment_intent: s.payment_intent_id, metadata: { session_id: s.id } }, 'refund-' + s.id);
       await sql`update public.lesson_sessions set charge_status = 'refunded' where id = ${s.id}`;
       return json({ ok: true });
+    }
+
+    if (action === 'charge') {
+      await chargeDue(sessionId);
+      const [s] = await sql`select charge_status, charge_error, charge_claimed_at from public.lesson_sessions where id = ${sessionId}`;
+      if (!s) return json({ error: 'That lesson wasn\'t found.' }, 400);
+      if (!s.charge_status) return json({ error: s.charge_claimed_at ? 'This lesson is being charged right now. Refresh in a minute to see it.'
+        : 'This lesson can\'t be charged yet. Check it\'s marked as happened, the family has set up payments, and there\'s a price on the student\'s card.' }, 400);
+      return json({ ok: true, status: s.charge_status, error: s.charge_status === 'failed' ? s.charge_error : undefined });
     }
 
     if (action === 'retry') {
