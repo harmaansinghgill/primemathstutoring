@@ -294,13 +294,11 @@
           <div><dt>Levels</dt><dd>KS3, GCSE and A-level, including Further Maths</dd></div>
           <div><dt>Exam boards</dt><dd>AQA, Edexcel and OCR</dd></div>
           <div><dt>When</dt><dd>Evenings and weekends</dd></div>
-          <div><dt>Safety</dt><dd>Every tutor is enhanced DBS checked</dd></div>
           <div><dt>Prices</dt><dd>
             <p><strong>£25</strong> an hour for KS3 and GCSE</p>
             <p><strong>£30</strong> an hour for A-level Maths</p>
             <p><strong>£35</strong> an hour for A-level Further Maths</p>
           </dd></div>
-          <div><dt>Included</dt><dd>Your own <a href="/student-area">student area</a> for lessons, homework and messages</dd></div>
           <div><dt>First session</dt><dd><strong>Free</strong>, 20 to 30 minutes</dd></div>
           <div><dt>Science</dt><dd>At our sister site, <a href="https://www.primesciencetutoring.co.uk/">Prime Science Tutoring</a></dd></div>
         </dl>
@@ -308,14 +306,98 @@
     </div>
   </section>
 
-  <!-- How long until the exams. site.js works out the weeks and hides each one once it has passed. The dates match papers.js -->
-  <section class="countdown" data-countdown aria-label="Weeks until the exams">
-    <div class="wrap countdown-inner">
-      <ul>
-        <li data-exam="2027-05-14"><strong>14 May</strong><span>GCSE Maths Paper 1<br>Friday 14 May 2027</span></li>
-        <li data-exam="2027-05-26"><strong>26 May</strong><span>A-level Maths Paper 1<br>Wednesday 26 May 2027</span></li>
-      </ul>
-      <p>With one lesson a week, that's <span data-lessons>every week that's left</span> before the first paper. <a href="/book">Book a free intro</a></p>
+  <!-- The big facts. site.js turns the exam date into weeks, and moves on to the next exam once one has passed. The dates match papers.js -->
+  <section class="proof" aria-label="Good to know">
+    <ul class="wrap">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7.5 2.8v5.4c0 4.6-3.1 8-7.5 9.8-4.400-1.800-7.500-5.200-7.500-9.800V5.800z"/><path d="M8.700 12.100l2.300 2.300 4.300-4.600"/></svg><div><strong>DBS checked</strong><span>Every tutor, enhanced check</span></div></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M15 8.600a2.700 2.700 0 0 0-5.200 1c0 2.400.6 4.200-1 6.400H15M8.600 12.300h4.600"/></svg><div><strong>Pay per lesson</strong><span>No long-term contract</span></div></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.500" width="18" height="12" rx="2"/><path d="M8.500 20h7M7 8.700h6M7 12h9"/></svg><div><strong>Your own login</strong><span><a href="/student-area">Lessons, homework and marks</a></span></div></li>
+      <li data-countdown><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.500" y="5" width="17" height="15.500" rx="2"/><path d="M3.500 10h17M8 2.800V7M16 2.800V7"/></svg><div data-exam="2027-05-14"><strong>14 May</strong><span>GCSE Maths Paper 1</span></div><div data-exam="2027-05-26"><strong>26 May</strong><span>A-level Maths Paper 1</span></div></li>
+    </ul>
+  </section>
+
+  <!-- A marked exam question. We wrote every question, answer and mark here, in the style of a real mark scheme: never paste in a past paper.
+       In each question, the first list is a common answer and the second gets full marks. site.js adds the buttons to switch between them. -->
+  <section class="section marked" id="marks" aria-labelledby="marks-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Exam technique</p>
+        <h2 id="marks-title">See exactly where the marks go</h2>
+        <p>Here’s one question, answered twice. Look down the right-hand side to see which lines earn a mark, and which don’t.</p>
+      </div>
+      <div class="pick marked-pick" role="group" aria-label="Choose a question" hidden>
+        <button type="button" data-q="gcse" aria-pressed="true">GCSE</button>
+        <button type="button" data-q="alevel" aria-pressed="false">A-level</button>
+      </div>
+      <article class="sheet window" data-sheet="gcse" aria-label="GCSE Maths, Higher question, marked">
+        <div class="window-bar">
+          <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h3 class="window-title">GCSE Maths, Higher</h3>
+        </div>
+        <div class="sheet-q"><p>The length of a rectangle is 5&nbsp;cm more than its width. The area of the rectangle is 84&nbsp;cm². Work out the perimeter of the rectangle.</p><p class="sheet-of">(5 marks)</p></div>
+        <div class="pick sheet-pick" role="group" aria-label="Choose an answer" hidden>
+          <button type="button" data-a="0" aria-pressed="true">A common answer <b>3/5</b></button>
+          <button type="button" data-a="1" aria-pressed="false">Full marks <b>5/5</b></button>
+        </div>
+        <div class="answer" data-answer="0">
+          <h4 class="answer-name">A common answer</h4>
+          <ol class="lines">
+            <li><p class="hand">x(x + 5) = 84</p><p class="mks"><span class="mk">M1</span></p><p class="why"><b>Method.</b> The words are now an equation. That earns a mark before any solving.</p></li>
+            <li><p class="hand">x<sup>2</sup> + 5x − 84 = 0</p><p class="mks"><span class="mk">A1</span></p><p class="why"><b>Accuracy.</b> Expanded correctly, and equal to zero so it can be solved.</p></li>
+            <li><p class="hand">(x + 12)(x − 7) = 0</p><p class="mks"><span class="mk">M1</span></p><p class="why"><b>Method.</b> A correct way to solve it. The formula would count too.</p></li>
+            <li class="is-lost"><p class="hand">x = 12 or x = −7</p><p class="mks"><span class="mk mk-lost">A0</span></p><p class="why"><b>Signs flipped.</b> Put 12 back in: 12 × 17 is 204, not 84. A quick check catches it.</p></li>
+            <li class="is-lost"><p class="hand">x = 12</p><p class="mks"><span class="mk mk-lost">A0</span></p><p class="why"><b>Stopped too early.</b> The question asked for the perimeter, not the width.</p></li>
+          </ol>
+          <div class="sheet-foot"><p class="hand">Your algebra is good. Check your answer, then read the question again.</p><p class="score"><span class="visually-hidden">Score: </span>3/5</p></div>
+        </div>
+        <div class="answer" data-answer="1">
+          <h4 class="answer-name">Full marks</h4>
+          <ol class="lines">
+            <li><p class="hand">x(x + 5) = 84</p><p class="mks"><span class="mk">M1</span></p><p class="why"><b>Method.</b> The words are now an equation. That earns a mark before any solving.</p></li>
+            <li><p class="hand">x<sup>2</sup> + 5x − 84 = 0</p><p class="mks"><span class="mk">A1</span></p><p class="why"><b>Accuracy.</b> Expanded correctly, and equal to zero so it can be solved.</p></li>
+            <li><p class="hand">(x + 12)(x − 7) = 0</p><p class="mks"><span class="mk">M1</span></p><p class="why"><b>Method.</b> A correct way to solve it. The formula would count too.</p></li>
+            <li><p class="hand">x = 7, as a width can’t be&nbsp;−12</p><p class="mks"><span class="mk">A1</span></p><p class="why"><b>Accuracy.</b> The right value, with a reason for leaving out the other one.</p></li>
+            <li><p class="hand">7 + 12 + 7 + 12 = 38 cm</p><p class="mks"><span class="mk">A1</span></p><p class="why"><b>Accuracy.</b> It answers the question that was asked, with the unit.</p></li>
+          </ol>
+          <div class="sheet-foot"><p class="hand">Same method. Two more marks for checking and finishing.</p><p class="score score-full"><span class="visually-hidden">Score: </span>5/5</p></div>
+        </div>
+      </article>
+      <article class="sheet window" data-sheet="alevel" aria-label="A-level Maths, Year 1 content question, marked">
+        <div class="window-bar">
+          <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h3 class="window-title">A-level Maths, Year 1 content</h3>
+        </div>
+        <div class="sheet-q"><p>The curve <i>C</i> has equation <i>y</i> = 2<i>x</i>³ − 9<i>x</i>² + 12<i>x</i> + 1. Use calculus to show that <i>C</i> has a minimum point at <i>x</i>&nbsp;=&nbsp;2.</p><p class="sheet-of">(5 marks)</p></div>
+        <div class="pick sheet-pick" role="group" aria-label="Choose an answer" hidden>
+          <button type="button" data-a="0" aria-pressed="true">A common answer <b>3/5</b></button>
+          <button type="button" data-a="1" aria-pressed="false">Full marks <b>5/5</b></button>
+        </div>
+        <div class="answer" data-answer="0">
+          <h4 class="answer-name">A common answer</h4>
+          <ol class="lines">
+            <li><p class="hand"><span class="fr"><span>dy</span><span class="fr-bar">/</span><span>dx</span></span> = 6x<sup>2</sup> − 18x + 12</p><p class="mks"><span class="mk">M1</span><span class="mk">A1</span></p><p class="why"><b>Method, then accuracy.</b> One mark for differentiating, one for getting every term right.</p></li>
+            <li class="is-lost"><p class="hand">At x = 2, <span class="fr"><span>dy</span><span class="fr-bar">/</span><span>dx</span></span> = 0</p><p class="mks"><span class="mk mk-lost">B0</span></p><p class="why"><b>No working.</b> The question says “show that”, so the numbers have to be written down.</p></li>
+            <li><p class="hand"><span class="fr"><span>d<sup>2</sup>y</span><span class="fr-bar">/</span><span>dx<sup>2</sup></span></span> = 12x − 18, which is 6 at x&nbsp;=&nbsp;2</p><p class="mks"><span class="mk">M1</span></p><p class="why"><b>Method.</b> The right test: differentiate again, then put x = 2 in.</p></li>
+            <li class="is-lost"><p class="hand">So it is a minimum</p><p class="mks"><span class="mk mk-lost">A0</span></p><p class="why"><b>No reason.</b> It’s true, but the mark is for saying why.</p></li>
+          </ol>
+          <div class="sheet-foot"><p class="hand">You knew all of this. “Show that” means write every step.</p><p class="score"><span class="visually-hidden">Score: </span>3/5</p></div>
+        </div>
+        <div class="answer" data-answer="1">
+          <h4 class="answer-name">Full marks</h4>
+          <ol class="lines">
+            <li><p class="hand"><span class="fr"><span>dy</span><span class="fr-bar">/</span><span>dx</span></span> = 6x<sup>2</sup> − 18x + 12</p><p class="mks"><span class="mk">M1</span><span class="mk">A1</span></p><p class="why"><b>Method, then accuracy.</b> One mark for differentiating, one for getting every term right.</p></li>
+            <li><p class="hand">At x = 2, <span class="fr"><span>dy</span><span class="fr-bar">/</span><span>dx</span></span> = 24 − 36 + 12 = 0, so it is stationary</p><p class="mks"><span class="mk">B1</span></p><p class="why"><b>A mark on its own.</b> The numbers are there, and so is the conclusion.</p></li>
+            <li><p class="hand"><span class="fr"><span>d<sup>2</sup>y</span><span class="fr-bar">/</span><span>dx<sup>2</sup></span></span> = 12x − 18, which is 6 at x&nbsp;=&nbsp;2</p><p class="mks"><span class="mk">M1</span></p><p class="why"><b>Method.</b> The right test: differentiate again, then put x = 2 in.</p></li>
+            <li><p class="hand">6 > 0, so C has a minimum point at x&nbsp;=&nbsp;2</p><p class="mks"><span class="mk">A1</span></p><p class="why"><b>Accuracy.</b> A reason, then a conclusion that matches the question.</p></li>
+          </ol>
+          <div class="sheet-foot"><p class="hand">Same maths. Two more marks for writing down the reasons.</p><p class="score score-full"><span class="visually-hidden">Score: </span>5/5</p></div>
+        </div>
+      </article>
+      <p class="marked-key"><b>M</b> is for method, <b>A</b> is for accuracy and <b>B</b> is a mark on its own. A zero means the mark was lost. We wrote these examples ourselves, in the style of a real mark scheme.</p>
+      <div class="marked-cta">
+        <a class="btn btn-cta" href="/book">Book a free intro</a>
+        <p class="muted">Got a paper that went wrong? Bring it to the call.</p>
+      </div>
     </div>
   </section>
 

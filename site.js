@@ -14,8 +14,9 @@
       li.querySelector('strong').textContent = days === 0 ? 'Today' : weeks >= 2 ? weeks + ' weeks' : days + (days === 1 ? ' day' : ' days');
     });
     strip.hidden = first === null;
-    if (first >= 2) strip.querySelector('[data-lessons]').textContent = 'about ' + first + ' lessons';
-    else strip.querySelector('p').hidden = true;
+    var note = strip.querySelector('p');
+    if (note && first >= 2) note.querySelector('[data-lessons]').textContent = 'about ' + first + ' lessons';
+    else if (note) note.hidden = true;
   });
 
   // The next free intro call, from the real calendar. Pressing it opens the booking page with that time picked.
@@ -35,6 +36,35 @@
       link.href += (link.href.indexOf('?') < 0 ? '?' : '&') + 'at=' + at.getTime();
       link.parentNode.classList.add('is-live');
     }).catch(function () { /* the plain link still works */ });
+  })();
+
+  // The marked exam question: buttons to change question, and to switch between a common answer and full marks.
+  // Without this script, every question and both answers are simply shown one after the other.
+  (function () {
+    var box = document.getElementById('marks');
+    if (!box) return;
+    function press(group, button) {
+      group.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === button)); });
+    }
+    var sheets = box.querySelectorAll('[data-sheet]'), pick = box.querySelector('.marked-pick');
+    function show(name) { sheets.forEach(function (s) { s.hidden = s.dataset.sheet !== name; }); }
+    box.classList.add('is-ready');
+    pick.hidden = false;
+    show(sheets[0].dataset.sheet);
+    pick.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (b) { press(pick, b); show(b.dataset.q); }
+    });
+    sheets.forEach(function (sheet) {
+      var choose = sheet.querySelector('.sheet-pick'), answers = sheet.querySelectorAll('[data-answer]');
+      function answer(n) { answers.forEach(function (a) { a.hidden = a.dataset.answer !== n; }); }
+      choose.hidden = false;
+      answer('0');
+      choose.addEventListener('click', function (e) {
+        var b = e.target.closest('button');
+        if (b) { press(choose, b); answer(b.dataset.a); }
+      });
+    });
   })();
 
   // Feedback carousel: moves on every 5 seconds, and pauses while someone is reading or using it.

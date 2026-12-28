@@ -21,7 +21,7 @@ A website for Prime Maths Tutoring: a home page, a booking page, a contact page,
 | `site.js` | The moving parts: the feedback carousel, the tabs and sending the forms |
 | `styles.css` | Colours, fonts and layout |
 | `favicon.svg` | The little icon in the browser tab |
-| `fonts/` | The typeface (Outfit), hosted with the site |
+| `fonts/` | The typeface (Outfit) and the handwriting on the marked question (Kalam, open licence), hosted with the site |
 | `images/logo.svg`, `images/logo.png` | The logo for white backgrounds (printouts, documents) |
 | `images/logo-on-dark.svg`, `images/logo-on-dark.png` | The main logo, on black. Use it for profile pictures on Instagram, TikTok and similar |
 | `images/og.png` | The preview image that shows when someone shares the link on WhatsApp, iMessage and so on |
