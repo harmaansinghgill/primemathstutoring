@@ -3,6 +3,40 @@
   var year = document.getElementById('year');
   if (year) year.textContent = new Date().getFullYear();
 
+  // How long until each exam, in weeks. An exam that has passed is hidden, and so is the whole strip once they all have.
+  document.querySelectorAll('[data-countdown]').forEach(function (strip) {
+    var today = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())), first = null;
+    strip.querySelectorAll('[data-exam]').forEach(function (li) {
+      var days = Math.round((new Date(li.dataset.exam) - today) / 864e5), weeks = Math.floor(days / 7);
+      if (days < 0) { li.hidden = true; return; }
+      if (first === null || weeks < first) first = weeks;
+      if (days) li.querySelector('span').prepend('until ');
+      li.querySelector('strong').textContent = days === 0 ? 'Today' : weeks >= 2 ? weeks + ' weeks' : days + (days === 1 ? ' day' : ' days');
+    });
+    strip.hidden = first === null;
+    if (first >= 2) strip.querySelector('[data-lessons]').textContent = 'about ' + first + ' lessons';
+    else strip.querySelector('p').hidden = true;
+  });
+
+  // The next free intro call, from the real calendar. Pressing it opens the booking page with that time picked.
+  // If it can't be fetched, the link stays as it is and still goes to the booking page.
+  (function () {
+    var link = document.querySelector('[data-next-free] a');
+    if (!link || !window.fetch) return;
+    var key = 'sb_publishable_Cphe2mLKw0igMh6O4Iqang_aR4lArXg';
+    fetch('https://ebakrrsdpwuhcdouiyep.supabase.co/rest/v1/rpc/intro_slots', {
+      method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: '{"p_days":21}'
+    }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
+      if (!rows || !rows.length) return;
+      var at = new Date(rows[0].starts_at), uk = function (d, o) { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Europe/London' }, o)).format(d); };
+      var day = { year: 'numeric', month: 'numeric', day: 'numeric' };
+      var when = uk(at, day) === uk(new Date(), day) ? 'today' : uk(at, day) === uk(new Date(Date.now() + 864e5), day) ? 'tomorrow' : uk(at, { weekday: 'long', day: 'numeric', month: 'long' });
+      link.textContent = 'Next free call: ' + when + ', ' + uk(at, { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, '').toLowerCase();
+      link.href += (link.href.indexOf('?') < 0 ? '?' : '&') + 'at=' + at.getTime();
+      link.parentNode.classList.add('is-live');
+    }).catch(function () { /* the plain link still works */ });
+  })();
+
   // Feedback carousel: moves on every 5 seconds, and pauses while someone is reading or using it.
   (function () {
     var section = document.getElementById('reviews');
@@ -183,7 +217,7 @@
 
     // Address for each section, taken from the tabs: { reviews: '/feedback', ... }
     var pathFor = {};
-    var sectionFor = { 'at-a-glance': 'top' };
+    var sectionFor = { 'at-a-glance': 'top', 'our-logo': 'logo' };   // the logo is part of About, so it has no tab
     tabs.forEach(function (a) {
       var path = a.getAttribute('href');
       pathFor[a.dataset.section] = path;
@@ -197,6 +231,7 @@
     }
 
     function highlight(id) {
+      if (id === 'logo') id = 'about';
       var active = null;
       tabs.forEach(function (a) {
         if (a.dataset.section === id) { a.setAttribute('aria-current', 'true'); active = a; }

@@ -25,6 +25,7 @@
   };
 
   var slots = [], byDay = {}, dayKeys = [], week = 0, day = null, chosen = null, noTime = false, busy = false, loaded = null;
+  var wanted = +new URLSearchParams(location.search).get('at') || null;
 
   // ---- Dates in UK time ----
   function parts(d, opts) {
@@ -77,6 +78,8 @@
       dayKeys = [];
       for (var i = 0; i < DAYS; i++) { var d = keyDate(today); d.setUTCDate(d.getUTCDate() + i); dayKeys.push(d.toISOString().slice(0, 10)); }
       if (chosen && !slots.some(function (s) { return s.getTime() === chosen.getTime(); })) chosen = null;
+      // "Next free call" on the other pages links here with its time, which is picked already if it's still free
+      if (wanted) { chosen = slots.filter(function (s) { return s.getTime() === wanted; })[0] || chosen; wanted = null; }
       // Open on the day of the chosen time, or the first day with a free time.
       var startKey = chosen ? ukKey(chosen) : (slots[0] ? ukKey(slots[0]) : dayKeys[0]);
       week = Math.max(0, Math.floor(dayKeys.indexOf(startKey) / 7));

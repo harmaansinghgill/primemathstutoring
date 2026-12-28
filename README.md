@@ -118,3 +118,8 @@ The student area runs on the Supabase project **prime-maths-tutoring** (London):
 - [ ] Register the business
 - [ ] Add a privacy policy page (the booking form collects children's details)
 - [ ] Check whether you need to pay the ICO data protection fee once registered: https://ico.org.uk/for-organisations/data-protection-fee/
+
+## Once a year: the exam countdown
+
+The home page, GCSE page and A-level page count down to the first exam. Each date hides itself once it has passed. When the exam boards publish
+the next summer's final timetables, change the dates in the `countdown` part of those three pages (and in `papers.js` for the student area).
