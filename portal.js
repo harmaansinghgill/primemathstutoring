@@ -123,7 +123,7 @@
   var staff = false;      // tutors and admins
   var D = null;           // everything loaded for this person, for the half they're in (maths or science)
   var ALL = null;         // the parts of it that belong to one half or the other, from both
-  var tab = 'homework';
+  var tab = 'today';
   var passwordReturn = null;
   var live = null, poll = null;
 
@@ -164,7 +164,6 @@
   function enter() {
     show('loading');
     return loadProfile().then(function () {
-      $(staff ? 'staff-greeting' : 'student-greeting').textContent = 'Hi, ' + firstName(me.full_name);
       if (staff) setUpStaffForms();
       return load();
     }).then(function () {
@@ -239,7 +238,7 @@
     if (link && link.hw) { var h = by(ALL.homework, 'id', link.hw)[0]; if (h && h.subject !== 'all') a = areaOfSubject(h.subject); }
     area = a; remember(a); dress(a); split(); drawSwitch();
     HwFilter.subject = 'all';
-    if (tab === 'papers' && !Papers.ready()) tab = 'homework';
+    if (tab === 'papers' && !Papers.ready()) tab = 'today';
     if (staff) setUpStaffForms();
     show(staff ? 'staff' : 'student');
     if (link) goTo(link); else openTab(tab);
@@ -432,12 +431,17 @@
   var GROUP = { marking: 'homework', templates: 'resources' };
   function openTab(name, opts) {
     var view = $(staff ? 'view-staff' : 'view-student'), nav = $(staff ? 'staff-tabs' : 'student-tabs');
-    if (!view.querySelector('.app-tabs [data-tab="' + name + '"], .sub-tabs [data-tab="' + name + '"]')) name = 'homework';
+    if (!view.querySelector('.app-tabs [data-tab="' + name + '"], .sub-tabs [data-tab="' + name + '"]')) name = 'today';
     tab = name;
     var group = (staff && GROUP[name]) || name;
     nav.querySelectorAll('button[data-tab]').forEach(function (b) {
       if (b.dataset.tab === group) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     });
+    showRest(nav, false);
+    var here = nav.querySelector('[data-tab="' + group + '"]');
+    nav.querySelector('.nav-more').classList.toggle('is-here', !!here.closest('.nav-rest'));   // on a phone, the page you're on is under More
+    $((staff ? 'staff' : 'student') + '-title').textContent = name === 'today' ? 'Hi, ' + firstName(me.full_name) : here.querySelector('.nav-text').textContent;
+    $((staff ? 'staff' : 'student') + '-date').hidden = name !== 'today';
     view.querySelectorAll('.sub-tabs').forEach(function (s) {
       s.hidden = s.dataset.group !== group;
       s.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name && (!b.dataset.resView || b.dataset.resView === Bank.view()))); });
@@ -462,7 +466,24 @@
       if (!b) return;
       if (b.dataset.resView) Bank.setView(b.dataset.resView);
       openTab(b.dataset.tab);
+      window.scrollTo(0, 0);
     });
+  });
+  // "More", in the bar along the bottom of a phone
+  function showRest(nav, on) {
+    nav.classList.toggle('is-open', on);
+    nav.querySelector('.nav-more').setAttribute('aria-expanded', String(on));
+  }
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('.app-tabs').forEach(function (nav) {
+      var more = e.target.closest('.nav-more');
+      if (more && nav.contains(more)) showRest(nav, !nav.classList.contains('is-open'));
+      else if (!e.target.closest('.nav-rest')) showRest(nav, false);
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    var nav = e.key === 'Escape' && document.querySelector('.app-tabs.is-open');
+    if (nav) { showRest(nav, false); nav.querySelector('.nav-more').focus(); }
   });
 
   function renderTab(name, keep, opts) {
@@ -489,8 +510,12 @@
       return;
     }
     if (t.tab === 'settings') { openTab('settings'); return; }
-    if (t.tab === 'intros' && staff) { openTab('intros'); return; }
-    if (t.tab === 'lessons' && staff) { if (t.google) Lessons.setFlash(t.google); openTab('lessons'); return; }
+    if (t.tab === 'intros' && staff) { openTab('intros'); reveal('ic-' + t.open); return; }
+    if (t.tab === 'lessons' && staff) { if (t.google) Lessons.setFlash(t.google); openTab('lessons'); reveal(t.open); return; }
+    if (t.tab === 'students' && staff && t.student) {
+      StudentsView.whose = isMine(profileOf(t.student)) ? 'mine' : 'all';
+      openTab('students'); reveal('stu-' + t.student); return;
+    }
     if (t.hw) {
       if (!staff) {
         var s = submissionFor(t.hw, me.id);
@@ -506,10 +531,15 @@
       }
       return;
     }
-    openTab(t.tab || 'homework');
+    openTab(t.tab || 'today');
+  }
+  // Open one folded row by its key, and move to it
+  function reveal(key) {
+    var el = key && panelOf(tab).querySelector('[data-keep="' + key + '"]');
+    if (el) { unfold(el); el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   }
 
-  // --- Badges and the summary line -----------------------------------------------------------------
+  // --- Badges and the date -----------------------------------------------------------------
   function unreadIn(studentId, hwId) {
     var read = D.reads.filter(function (r) { return r.student_id === studentId; })[0];
     var since = read ? read.last_read_at : '1970-01-01';
@@ -543,18 +573,8 @@
     }
     else setBadge('homework', StudentViews.counts().todo);
   }
-  function renderSummary() {
-    if (staff) {
-      var waiting = toMark().length, unread = unreadMessages();
-      $('staff-summary').textContent = (waiting ? plural(waiting, 'piece') + ' of work to mark' : 'Nothing waiting to be marked') +
-        (unread ? ', ' + plural(unread, 'unread message') : '') + '.';
-    } else {
-      var c = StudentViews.counts();
-      $('student-summary').textContent = c.todo
-        ? plural(c.todo, 'piece') + ' of homework to do' + (c.missing ? ', ' + c.missing + ' missing' : '') + (c.dueSoon ? ', ' + c.dueSoon + ' due in the next 3 days' : '') + '.'
-        : 'You\'re all caught up.';
-    }
-  }
+  // The date, under your name on the Today page
+  function renderSummary() { $((staff ? 'staff' : 'student') + '-date').textContent = Lessons.dayLabel(Lessons.today(), 'full'); }
 
   // --- Notifications (the bell) -----------------------------------------------------------------------
   function renderNotifications() {
@@ -607,7 +627,7 @@
     else if (n.kind === 'handed_in') goTo({ tab: 'marking', hw: n.homework_id, student: n.student_id });
     else if (n.kind === 'intro_booked') goTo({ tab: 'intros' });
     else if (n.kind === 'lesson_check' || n.kind === 'payment') goTo({ tab: staff ? 'lessons' : 'payments' });
-    else if (n.kind === 'lesson_cancelled') goTo({ tab: staff ? 'lessons' : 'homework' });
+    else if (n.kind === 'lesson_cancelled') goTo({ tab: staff ? 'lessons' : 'today' });
     else if (n.kind === 'account_review') goTo({ tab: 'students' });
     else goTo({ tab: 'homework', hw: n.homework_id });
   });
@@ -976,6 +996,8 @@
   var HwFilter = { current: 'todo', subject: 'all' };
 
   var StudentViews = {
+    today: function (root) { root.innerHTML = Today.student(); },
+
     statusOf: function (h) {
       var s = submissionFor(h.id, me.id);
       return !s ? 'todo' : s.marked_at ? 'marked' : 'handed';
@@ -997,7 +1019,7 @@
     homework: function (root) {
       var subjects = (me.subjects || []);
       if (!subjects.length && !D.homework.length) {
-        root.innerHTML = StudentViews.nextLesson() + '<p class="empty">Your tutor hasn\'t added your subjects yet. Your homework will appear here.</p>';
+        root.innerHTML = '<p class="empty">Your tutor hasn\'t added your subjects yet. Your homework will appear here.</p>';
         return;
       }
       var c = StudentViews.counts();
@@ -1010,7 +1032,7 @@
       else list.sort(function (a, b) { return String(submissionFor(b.id, me.id).marked_at).localeCompare(String(submissionFor(a.id, me.id).marked_at)); });
       var subjectsUsed = SUBJECTS.filter(function (s) { return D.homework.some(function (h) { return h.subject === s.id; }); });
       var empty = { todo: 'Nothing to do. Nice work.', handed: 'Nothing waiting to be marked.', marked: 'Nothing marked yet.' }[f];
-      root.innerHTML = StudentViews.nextLesson() + '<div class="toolbar">' +
+      root.innerHTML = '<div class="toolbar">' +
         '<div class="seg" role="tablist" aria-label="Show">' +
           [['todo', 'To do', c.todo], ['handed', 'Handed in', c.handed], ['marked', 'Marked', c.marked]].map(function (t) {
             return '<button type="button" role="tab" data-filter="' + t[0] + '" aria-selected="' + (t[0] === f) + '">' + t[1] + ' <span class="seg-count">' + t[2] + '</span></button>';
@@ -1026,8 +1048,7 @@
       if (sel) sel.addEventListener('change', function () { HwFilter.subject = sel.value; renderTab('homework'); });
     },
 
-    // The next weekly lesson, with its Google Meet button, at the top of the homework tab.
-    // The next weekly lesson, with its Google Meet button and a way to cancel. Cancelled ones are skipped.
+    // The next weekly lesson, with its Google Meet button and a way to cancel. Cancelled ones are skipped. At the top of the Today page.
     nextLesson: function () {
       var all = Lessons.coming(D.lessons || [], 35);
       var next = all.filter(function (r) { return !r.cancel; })[0];
@@ -1047,6 +1068,11 @@
         '<button type="button" class="btn btn-ghost btn-cant" data-cancel-open data-lesson="' + esc(l.id) + '">Can\'t make it?</button></div></div>' + cancelled + '</div>';
     },
 
+    dueText: function (h) {
+      if (!h.due_date) return 'No due date';
+      var n = daysUntil(h.due_date);
+      return n < 0 ? 'Missing: due ' + formatDate(h.due_date) : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n <= 7 ? 'Due in ' + n + ' days' : 'Due ' + formatDate(h.due_date);
+    },
     // Folded to one line, so the whole list fits on the screen. The most urgent one is open.
     card: function (h, open) {
       var s = submissionFor(h.id, me.id);
@@ -1056,7 +1082,7 @@
       else if (h.due_date) {
         var n = daysUntil(h.due_date);
         status = n < 0 ? 'overdue' : n <= 3 ? 'soon' : 'due';
-        chip = n < 0 ? 'Missing: due ' + formatDate(h.due_date) : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n <= 7 ? 'Due in ' + n + ' days' : 'Due ' + formatDate(h.due_date);
+        chip = StudentViews.dueText(h);
       } else { status = 'due'; chip = 'No due date'; }
 
       var html = '<details class="hw-card is-' + status + '" id="hw-' + esc(h.id) + '" data-id="' + esc(h.id) + '" data-keep="hwc-' + esc(h.id) + '"' + (open ? ' open' : '') + '>' +
@@ -1607,6 +1633,8 @@
   }
 
   var StaffViews = {
+    today: function (root) { root.innerHTML = Today.staff(); },
+
     homework: function () {
       StaffViews.homeworkForm();
       var one = function (h) {
@@ -1870,6 +1898,8 @@
       var p = profileOf(x.student_id), key = ukKey(new Date(x.starts_at));
       return teamOf(p).length > 1 && isMine(p) && !(D.covers || []).some(function (c) { return c.lesson_id === x.lesson_id && c.lesson_date === key && c.tutor_id; });
     }
+    // Lessons waiting for a tutor to say what happened
+    function checks() { return (D.sessions || []).filter(function (x) { return x.status === 'to_check' && (x.tutor_id === me.id || openToTeam(x)); }); }
     function pendingCancel(s) { return s.status === 'to_check' && !!s.cancelled_at; }
     function showsAmount(s) { return s.status !== 'cancelled' && s.charge_status !== 'free' && !pendingCancel(s); }
 
@@ -1935,7 +1965,7 @@
         '<div class="window"><div class="form pay-box">' + box +
         (me.free_lessons ? '<p class="pay-free"><strong>You have ' + (me.free_lessons === 1 ? 'a free lesson' : me.free_lessons + ' free lessons') + '.</strong> ' + (me.free_lessons === 1 ? 'It\'s' : 'They\'re') + ' used automatically, starting with your next lesson.</p>' : '') +
         (rate ? '<p class="portal-muted portal-small">Your lessons are ' + money(rate) + ' an hour.</p>' : '') +
-        '<p class="portal-muted portal-small">Can\'t make a lesson? Cancel it from &ldquo;Your next lesson&rdquo; on the Homework tab. With 24 hours\' notice or more it\'s free. With less, a late cancellation fee (' + feeRule() + ') may be charged, unless you\'re ill or it\'s an emergency.</p>' +
+        '<p class="portal-muted portal-small">Can\'t make a lesson? Cancel it from &ldquo;Your next lesson&rdquo; on the Today page. With 24 hours\' notice or more it\'s free. With less, a late cancellation fee (' + feeRule() + ') may be charged, unless you\'re ill or it\'s an emergency.</p>' +
         '<p class="form-status" role="status" aria-live="polite"></p></div></div>' +
         '<h2 class="portal-section-title">Your lessons</h2>' +
         (list.length ? '<ul class="pay-list">' + list.map(function (x) {
@@ -2191,7 +2221,7 @@
 
     return { studentHtml: studentHtml, registerHtml: registerHtml, billingOf: billingOf, money: money, amountOf: amountOf, lengthText: lengthText, cancelOf: cancelOf,
       ukMoment: ukMoment, pendingCancel: pendingCancel, when: when,
-      toCheck: function () { return (D.sessions || []).filter(function (x) { return x.status === 'to_check' && (x.tutor_id === me.id || openToTeam(x)); }).length; } };
+      checks: checks, toCheck: function () { return checks().length; } };
   })();
 
   // --- Weekly lessons and Google Meet (tutors) --------------------------------------------------------
@@ -2214,7 +2244,7 @@
     function dow(key) { return keyDate(key).getUTCDay(); }
     function toMins(t) { var a = String(t).split(':'); return (+a[0]) * 60 + (+a[1]); }
     function clock(mins) { mins = ((mins % 1440) + 1440) % 1440; var h = Math.floor(mins / 60), m = mins % 60; return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? 'am' : 'pm'); }
-    function dayLabel(key, short) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: short ? 'short' : 'long', day: 'numeric', month: 'short' }).format(keyDate(key)); }
+    function dayLabel(key, how) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: how === true ? 'short' : 'long', day: 'numeric', month: how === 'full' ? 'long' : 'short' }).format(keyDate(key)); }
     function nameOfP(id) { var p = profileOf(id); return p ? (p.full_name || p.email) : 'Someone'; }
     function lengthText(m) { return m % 60 ? (m >= 60 ? Math.floor(m / 60) + 'h ' : '') + (m % 60) + ' min' : (m / 60) + (m === 60 ? ' hour' : ' hours'); }
     function active() { return (D.lessons || []).filter(function (l) { return l.status === 'active'; }); }
@@ -2235,8 +2265,8 @@
       }
       return out.sort(function (a, b) { return a.key === b.key ? a.start - b.start : a.key < b.key ? -1 : 1; });
     }
-    function joinHtml(l) {
-      if (l.meet_link) return '<a class="btn btn-small btn-join" href="' + esc(hostLink(l)) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
+    function joinHtml(l, big) {
+      if (l.meet_link) return '<a class="btn ' + (big ? '' : 'btn-small ') + 'btn-join" href="' + esc(hostLink(l)) + '" target="_blank" rel="noopener">Join on Google Meet</a>';
       if (l.sync_error) return '<span class="lesson-flag is-error" title="' + esc(l.sync_error) + '">Meet link failed. It will try again.</span>';
       return '<span class="lesson-flag">' + (D.meet && D.meet.connected ? 'Meet link on its way' : 'No Meet link yet') + '</span>';
     }
@@ -2504,7 +2534,17 @@
         .catch(function (err) { say(form, friendly(err), 'error'); });
     });
 
-    return { render: render, setFlash: setFlash, hostLink: hostLink, coming: coming, clock: clock, dayLabel: dayLabel, toMins: toMins };
+    // Whose Google still needs connecting, as a line for the Today page
+    function googleToDo() {
+      var m = D.meet || {}, mine = (m.hosts || {})[me.id];
+      if (m.error && me.role === 'admin') return ['Google Meet needs reconnecting', 'New lessons won\'t get a Meet link until it is', 'Reconnect'];
+      if (!m.connected || (m.by === me.id && !mine)) return null;
+      if (!mine) return ['Connect your Google account', 'So you\'re the host of your own lessons', 'Connect'];
+      return mine.error ? ['Your Google account needs reconnecting', 'So changes to your lessons reach Google', 'Reconnect'] : null;
+    }
+
+    return { render: render, setFlash: setFlash, hostLink: hostLink, coming: coming, clock: clock, dayLabel: dayLabel, toMins: toMins, lengthText: lengthText,
+      joinHtml: joinHtml, googleToDo: googleToDo, today: function (n) { return addDays(ukNow().key, n || 0); } };
   })();
 
   // --- Intro calls (tutors) ---------------------------------------------------------------------------
@@ -2747,12 +2787,129 @@
         if (cell) cell.focus();
       }).catch(function (err) { busy(form, false); say(form, friendly(err), 'error'); });
     });
-    return { ready: ready, box: box, cardHtml: cardHtml };
+    return { ready: ready, box: box, cardHtml: cardHtml, sumText: sumText };
+  })();
+
+  // ---- Today: the first page you see. The next lesson, what needs doing, and the week ahead ----
+  var Today = (function () {
+    // One thing to do. The button opens the exact place to do it. `go` is what goTo() takes; the text is already escaped.
+    function row(title, sub, label, go) {
+      return '<li class="do-row"><div class="do-text"><strong>' + title + '</strong>' + (sub ? '<span>' + sub + '</span>' : '') + '</div>' +
+        '<button type="button" class="btn btn-small btn-ghost" data-do="' + esc(JSON.stringify(go)) + '">' + label + '<span class="visually-hidden">: ' + title + '</span></button></li>';
+    }
+    function list(rows, empty) { return rows.length ? '<ul class="do-list">' + rows.join('') + '</ul>' : '<p class="empty">' + empty + '</p>'; }
+    function section(title, body) { return '<section class="today-part"><h2 class="portal-section-title">' + title + '</h2>' + body + '</section>'; }
+    // The first few, then one line for the rest
+    function some(all, max, draw, rest) {
+      var shown = all.length > max + 1 ? max : all.length;
+      return all.slice(0, shown).map(draw).concat(all.length > shown ? [rest(all.length - shown)] : []);
+    }
+    function near(key) { return key === Lessons.today() ? 'today' : key === Lessons.today(1) ? 'tomorrow' : Lessons.dayLabel(key); }
+    function onDay(iso) { var n = daysUntil(localDay(new Date(iso))); return n === 0 ? 'today' : n === -1 ? 'yesterday' : 'on ' + formatDate(iso); }
+    function person(id) { return esc(firstName(nameOf(id))); }
+    function snippet(m) { return m ? esc((m.body || 'Sent a file').replace(/\s+/g, ' ').slice(0, 80)) : ''; }
+    function lastFrom(studentId) {
+      return D.messages.filter(function (m) { return m.student_id === studentId && m.sender_id !== me.id; })
+        .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; })[0];
+    }
+
+    // --- Tutors ---
+    function active() { return (D.lessons || []).filter(function (l) { return l.status === 'active'; }); }
+    function teaching(r) { return r.open ? isMine(profileOf(r.l.student_id)) : r.tutor === me.id; }
+    function nextLesson(r) {
+      if (!r) return '<p class="empty">No lessons in the next 7 days.</p>';
+      var l = r.l;
+      return '<div class="next-lesson' + (r.live ? ' is-live' : '') + '"><div><p class="next-lesson-label">' + (r.live ? 'Starting now' : 'Next lesson') + '</p>' +
+        '<p class="next-lesson-when">' + esc(nameOf(l.student_id)) + ', ' + (r.live ? '' : esc(near(r.key)) + ' at ') + esc(Lessons.clock(r.start)) + '</p>' +
+        '<p class="portal-muted">' + esc(l.subject || 'Maths') + ', ' + Lessons.lengthText(l.minutes) +
+          (r.open ? ' &middot; ' + esc(teamNames(profileOf(l.student_id), ' or ')) : r.tutor !== l.tutor_id && !r.shared ? ' &middot; covering for ' + person(l.tutor_id) : '') + '</p></div>' +
+        '<div class="next-lesson-acts">' + Lessons.joinHtml(l, true) + '</div></div>';
+    }
+    function staffRows() {
+      var out = [], admin = me.role === 'admin', google = Lessons.googleToDo();
+      // Lessons and calls another tutor can't make
+      Lessons.coming(active(), 14).forEach(function (r) {
+        if (r.cover && r.cover.asked && !r.cancel && !teaching(r)) out.push(row(person(r.tutor) + ' can\'t teach ' + person(r.l.student_id) + '. Can you?', esc(Lessons.dayLabel(r.key) + ', ' + Lessons.clock(r.start)), 'Look', { tab: 'lessons' }));
+      });
+      (D.intros || []).forEach(function (b) {
+        if (b.status !== 'booked') return;
+        var over = new Date(b.ends_at).getTime() <= Date.now(), name = esc(firstName(b.student_name)), go = { tab: 'intros', open: b.id };
+        if (!over && b.needs_cover && b.tutor_id !== me.id) out.push(row(person(b.tutor_id) + ' can\'t make ' + name + '\'s intro call. Can you?', esc(Intros.whenText(b.starts_at)), 'Look', go));
+        if (over && b.tutor_id === me.id) out.push(row('How did ' + name + '\'s intro call go?', esc(Intros.whenText(b.starts_at)), 'Update', go));
+      });
+      out = out.concat(some(Pay.checks().sort(function (a, b) { return a.starts_at < b.starts_at ? -1 : 1; }), 3, function (x) {
+        return row(x.cancelled_at ? 'Charge for ' + person(x.student_id) + '\'s cancelled lesson?' : 'Did ' + person(x.student_id) + '\'s lesson happen?', esc(Pay.when(x.starts_at)), 'Answer', { tab: 'lessons' });
+      }, function (n) { return row(plural(n, 'more lesson') + ' to confirm', '', 'See all', { tab: 'lessons' }); }));
+      out = out.concat(some(toMark().sort(function (a, b) { return a.submitted_at < b.submitted_at ? -1 : 1; }), 3, function (s) {
+        return row('Mark ' + person(s.student_id) + '\'s homework', esc(homeworkById(s.homework_id).title) + ', handed in ' + esc(onDay(s.submitted_at)), 'Mark', { tab: 'marking', hw: s.homework_id, student: s.student_id });
+      }, function (n) { return row(plural(n, 'more piece') + ' to mark', '', 'See all', { tab: 'marking' }); }));
+      out = out.concat(some(students().filter(function (p) { return unreadIn(p.id); }), 3, function (p) {
+        return row('New message from ' + person(p.id), snippet(lastFrom(p.id)), 'Reply', { tab: 'messages', student: p.id });
+      }, function (n) { return row('New messages from ' + plural(n, 'more student'), '', 'See all', { tab: 'messages' }); }));
+      if (admin) {
+        var failed = (D.sessions || []).filter(function (x) { return x.charge_status === 'failed'; });
+        if (failed.length) out.push(row(plural(failed.length, 'payment') + ' didn\'t go through', failed.length === 1 ? person(failed[0].student_id) + ', ' + esc(Pay.when(failed[0].starts_at)) : '', 'Look', { tab: 'lessons', open: 'lessons-register' }));
+        students().filter(function (p) { return !teamOf(p).length && takesArea(p); }).forEach(function (p) { out.push(row(person(p.id) + ' needs a tutor', '', 'Choose', { tab: 'students', student: p.id })); });
+      }
+      if (google) out.push(row(google[0], google[1], google[2], { tab: 'lessons', open: 'lessons-google' }));
+      return out;
+    }
+    // Lessons and intro calls, one line each, with the day written once
+    function week(lessons) {
+      var last = Lessons.today(7);
+      var rows = lessons.map(function (r) {
+        return { key: r.key, at: r.start, name: esc(nameOf(r.l.student_id)), what: esc(r.l.subject || 'Maths'), off: !!r.cancel };
+      }).concat(Intros.upcoming().filter(function (b) { return b.tutor_id === me.id; }).map(function (b) {
+        var m = Intros.ukParts(new Date(b.starts_at));
+        return { key: m.key, at: m.mins, name: esc(b.student_name), what: '<button type="button" class="text-button" data-do="' + esc(JSON.stringify({ tab: 'intros', open: b.id })) + '">Intro call</button>' };
+      }).filter(function (x) { return x.key < last; }));
+      rows.sort(function (a, b) { return a.key === b.key ? a.at - b.at : a.key < b.key ? -1 : 1; });
+      return rows.length ? '<ul class="week-list">' + rows.map(function (x, i) {
+        var again = i && rows[i - 1].key === x.key;
+        return '<li class="' + (again ? 'is-same' : '') + (x.off ? ' is-off' : '') + '"><span class="week-day' + (again ? ' visually-hidden' : '') + '">' + esc(x.key === Lessons.today() ? 'Today' : Lessons.dayLabel(x.key, true)) + '</span>' +
+          '<span class="week-time">' + esc(Lessons.clock(x.at)) + '</span><strong>' + x.name + '</strong><span class="week-what">' + (x.off ? 'Cancelled' : x.what) + '</span></li>';
+      }).join('') + '</ul>' : '';
+    }
+    function staffHtml() {
+      var mine = Lessons.coming(active(), 7).filter(teaching), diary = week(mine);
+      return nextLesson(mine.filter(function (r) { return !r.cancel; })[0]) +
+        section('To do', list(staffRows(), 'Nothing to do. You\'re all caught up.')) +
+        (diary ? section('Next 7 days', diary) : '');
+    }
+
+    // --- Students ---
+    function studentHtml() {
+      var todo = D.homework.filter(function (h) { return !submissionFor(h.id, me.id); })
+        .sort(function (a, b) { return String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')); });
+      var rows = some(todo, 4, function (h) {
+        var due = esc(StudentViews.dueText(h)), late = h.due_date && daysUntil(h.due_date) < 0;
+        return row(esc(h.title), esc(subjectName(h.subject)) + ' &middot; ' + (late ? '<span class="is-bad">' + due + '</span>' : due), 'Open', { tab: 'homework', hw: h.id });
+      }, function (n) { return row(plural(n, 'more piece') + ' of homework', '', 'See all', { tab: 'homework' }); });
+      var last = unreadIn(me.id) ? lastFrom(me.id) : null;
+      if (last) rows.unshift(row('New message from ' + person(last.sender_id), snippet(last), 'Read', { tab: 'messages' }));
+      // Marked in the last week
+      var marked = D.submissions.filter(function (s) { return s.student_id === me.id && s.marked_at && homeworkById(s.homework_id) && daysUntil(localDay(new Date(s.marked_at))) >= -7; })
+        .sort(function (a, b) { return a.marked_at < b.marked_at ? 1 : -1; }).slice(0, 3);
+      return StudentViews.nextLesson() +
+        section('To do', list(rows, 'Nothing to do. You\'re all caught up.')) +
+        (marked.length ? section('Just marked', list(marked.map(function (s) {
+          var got = totalMark(s.self_mark, s.mark) || s.mark;
+          return row(esc(homeworkById(s.homework_id).title), (got ? '<span class="is-good">' + esc(got) + '</span> &middot; ' : '') + 'marked ' + esc(onDay(s.marked_at)), 'See feedback', { tab: 'homework', hw: s.homework_id });
+        }))) : '') +
+        (Papers.ready() ? section('Past papers', list([by(D.plans || [], 'student_id', me.id).length ? row(esc(Papers.sumText(me.id)), '', 'Open', { tab: 'papers' })
+          : row('Choose your exam', 'Then tick off each past paper as you do it', 'Choose', { tab: 'papers' })])) : '');
+    }
+
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-do]');
+      if (b && D) goTo(JSON.parse(b.dataset.do));
+    });
+    return { staff: staffHtml, student: studentHtml };
   })();
 
   // ---- Preview a student's area (tutors): their real screens, with only their data, nothing clickable ----
   var Preview = (function () {
-    var sid = null, tab = 'homework', box = null;
+    var sid = null, tab = 'today', box = null;
     function canSee(r, p) { return (r.subject === 'all' || (p.subjects || []).indexOf(r.subject) >= 0) && (!r.student_id || r.student_id === p.id); }
     function asStudent(id, fn) {
       var p = by(D.profiles, 'id', id)[0];
@@ -2778,29 +2935,25 @@
       var page = box.querySelector('.preview-page'), body = page.querySelector('.preview-body');
       box.querySelectorAll('[data-ptab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.ptab === tab)); });
       asStudent(sid, function (p) {
-        var c = StudentViews.counts();
-        page.querySelector('h1').textContent = 'Hi, ' + firstName(p.full_name);
-        page.querySelector('.portal-muted').textContent = c.todo ? plural(c.todo, 'piece') + ' of homework to do.' : 'You\'re all caught up.';
-        page.querySelectorAll('.preview-tabs button').forEach(function (b) { b.setAttribute('aria-current', String(b.dataset.ptabShow === tab)); });
-        if (tab === 'homework') { StudentViews.homework(body); body.querySelectorAll('details.hw-card').forEach(function (d) { d.open = true; }); }
+        page.querySelector('h1').textContent = tab === 'today' ? 'Hi, ' + firstName(p.full_name) : box.querySelector('[data-ptab="' + tab + '"]').textContent;
+        if (tab === 'today') StudentViews.today(body);
+        else if (tab === 'homework') { StudentViews.homework(body); body.querySelectorAll('details.hw-card').forEach(function (d) { d.open = true; }); }
         else if (tab === 'papers') body.innerHTML = Papers.box(p.id);
         else if (tab === 'payments') body.innerHTML = Pay.studentHtml();
         else Library.render(body, false);
       });
     }
     function open(id) {
-      sid = id; tab = 'homework';
+      sid = id; tab = 'today';
       var p = by(D.profiles, 'id', id)[0];
       close();
       document.body.insertAdjacentHTML('beforeend', '<div class="preview-overlay" role="dialog" aria-modal="true" aria-label="Preview of ' + esc(firstName(p.full_name)) + '\'s student area">' +
         '<div class="preview-box"><div class="preview-top"><div><p class="preview-title">What ' + esc(firstName(p.full_name)) + ' sees</p>' +
         '<p class="portal-muted portal-small">A preview of their student area. Nothing in it can be clicked or changed.</p></div>' +
-        '<div class="seg" role="tablist" aria-label="Page">' + [['homework', 'Homework']].concat(Papers.ready() ? [['papers', 'Past papers']] : [], [['payments', 'Payments'], ['resources', 'Resources']]).map(function (t) {
+        '<div class="seg" role="tablist" aria-label="Page">' + [['today', 'Today'], ['homework', 'Homework']].concat(Papers.ready() ? [['papers', 'Past papers']] : [], [['payments', 'Payments'], ['resources', 'Resources']]).map(function (t) {
           return '<button type="button" role="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         '<button type="button" class="btn btn-small btn-ghost btn-cant" data-preview-close>Close</button></div>' +
-        '<div class="preview-page" inert><div class="portal-head"><p class="eyebrow">Student area</p><h1></h1><p class="portal-muted"></p></div>' +
-        '<nav class="pill-tabs app-tabs preview-tabs" aria-hidden="true">' + [['homework', 'Homework']].concat(Papers.ready() ? [['papers', 'Past papers']] : [], [['messages', 'Messages'], ['payments', 'Payments'], ['resources', 'Resources'], ['settings', 'Settings']]).map(function (t) {
-          return '<button type="button" data-ptab-show="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav>' +
+        '<div class="preview-page" inert><div class="portal-head"><h1></h1></div>' +
         '<div class="preview-body"></div></div></div></div>');
       box = document.body.lastElementChild;
       document.documentElement.classList.add('has-preview');
@@ -3308,7 +3461,7 @@
       }
     });
 
-    return { render: render, renderBookings: renderBookings, upcoming: upcoming, waNumber: waNumber, acctCall: acctCall };
+    return { render: render, renderBookings: renderBookings, upcoming: upcoming, whenText: whenText, ukParts: ukParts, waNumber: waNumber, acctCall: acctCall };
   })();
 
   // --- Templates (tutors) ---------------------------------------------------------------------------

@@ -137,17 +137,6 @@ mark {
 .brand-name { font-family: var(--font-display); font-size: 1.125rem; font-weight: var(--h-weight); font-stretch: var(--h-stretch); letter-spacing: -0.015em; line-height: 1.1; white-space: nowrap; }
 .brand-name span { display: inline; }
 
-/* Hopping between Prime Maths and Prime Science: a small switch under the name, beside the logo */
-.brand-block { position: relative; flex: none; margin-right: auto; }
-.brand-block .brand { margin-right: 0; }
-.brand-block .brand-name { padding-bottom: 1.7rem; }
-.sister { position: absolute; left: 3.15rem; bottom: 0; display: flex; font-size: 0.8125rem; line-height: 1; }
-.sister a { display: inline-flex; align-items: center; min-height: 1.5rem; padding: 0 0.55rem; color: var(--ink-2); text-decoration: none; font-weight: 500; }
-.sister a:first-child { padding-left: 0; }
-.sister a + a::before { content: ""; width: 1px; height: 0.8rem; margin: 0 0.55rem 0 -0.55rem; background: var(--line); }
-.sister a:hover { color: var(--ink); }
-.sister a[aria-current] { color: var(--brand); }
-
 /* Section tabs. On laptops they sit in one line between the logo and the buttons;
    on smaller screens they get their own centred row underneath. */
 .tabs-row { display: flex; justify-content: center; min-width: 0; }
@@ -168,13 +157,11 @@ mark {
 @media (min-width: 1024px) {
   .header-inner { flex-wrap: nowrap; }
   .tabs-row { flex: 1 1 auto; }
-  .brand, .brand-block { margin-right: 0; }
+  .brand { margin-right: 0; }
 }
 @media (min-width: 1024px) and (max-width: 1239px) {
   .site-header .brand-name { display: none; }
   .site-header .long-label { display: none; }
-  .brand-block { display: flex; align-items: center; gap: 0.6rem; }
-  .sister { position: static; }
 }
 @media (max-width: 1023px) {
   .tabs-row { order: 3; flex-basis: 100%; }
@@ -897,7 +884,6 @@ html:has(.print-doc), .print-doc { background: #FFFFFF; }
 .notif-text time { font-size: 0.78rem; }
 
 /* Student area: tabs, filters and cards */
-.app-tabs button { display: inline-flex; align-items: center; gap: 0.4rem; }
 .app-panel[hidden] { display: none; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
@@ -1069,11 +1055,6 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 /* Phone */
 @media (max-width: 600px) {
   body { font-size: 1rem; }
-  /* Every tab on show, in two rows, with the count in the corner */
-  .app-tabs { width: 100%; border-radius: 18px; }
-  .app-tabs button { position: relative; flex: 1 1 30%; justify-content: center; padding: 0.65rem 0.2rem; font-size: 0.875rem; white-space: nowrap; }
-  #staff-tabs button { flex-basis: 23%; font-size: 0.82rem; }
-  .app-tabs .badge { position: absolute; top: -0.35rem; right: 0; min-width: 1.05rem; height: 1.05rem; padding: 0 0.25rem; font-size: 0.64rem; }
   /* Chips go under the title, so long names keep the full width */
   .sum { flex-wrap: wrap; }
   .sum-main { flex-basis: calc(100% - 2rem); }
@@ -1091,9 +1072,6 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
   .brand-name { font-size: 0.95rem; white-space: normal; line-height: 1.05; }
   .brand-name span { display: block; }
   .brand { gap: 0.5rem; }
-  .brand-block .brand-name { padding-bottom: 1.75rem; }
-  .sister { left: 2.7rem; }
-  .sister a { min-height: 1.75rem; }
   .btn-small { padding: 0 0.85rem; font-size: 0.875rem; }
   .header-actions { gap: 0.4rem; }
   .account-name { display: none; }
@@ -1132,7 +1110,6 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 }
 @media (max-width: 345px) {
   .site-header .brand-name { display: none; }
-  .sister { display: none; }
 }
 
 /* Student area: intro calls (tutors) */
@@ -1493,8 +1470,6 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .preview-title { font-weight: 600; }
 .preview-page { overflow: auto; padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 2.5rem; }
 .preview-page .portal-head { margin-bottom: 1.25rem; }
-.preview-tabs { margin-bottom: 1.5rem; }
-.preview-tabs button[aria-current="true"] { background: color-mix(in srgb, var(--brand) 22%, transparent); color: var(--ink); }
 @media (max-width: 560px) { .preview-overlay { padding: 0; } .preview-box { max-height: 100dvh; height: 100dvh; border-radius: 0; } }
 .intro-account .form-status:empty { display: none; }
 
@@ -1566,7 +1541,7 @@ html[data-area="science"] {
 }
 .logo-mark .c { fill: var(--logo-line); }
 .logo-science { --logo-stroke: 8; }
-.area-switch { float: right; display: inline-flex; gap: 0.2rem; padding: 0.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
+.area-switch { display: inline-flex; flex: none; gap: 0.2rem; padding: 0.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
 .area-switch button { background: none; border: 0; border-radius: 999px; padding: 0.4rem 1rem; font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .area-switch button:hover { color: var(--ink); }
 .area-switch button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
@@ -1586,5 +1561,73 @@ html[data-area="science"] {
 .area-card .area-text strong { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 .area-card .area-text span, .area-facts { color: #A9ADB5; font-size: 0.9375rem; }
 .area-facts { display: grid; gap: 0.1rem; align-self: end; }
-@media (max-width: 34rem) { .area-switch { float: none; margin-bottom: 1rem; } .area-card { min-height: 0; padding: 1.35rem; } .area-art .logo-mark { width: 3.4rem; height: 3.4rem; } }
+@media (max-width: 34rem) { .area-switch button { padding: 0.35rem 0.75rem; font-size: 0.84rem; } .area-card { min-height: 0; padding: 1.35rem; } .area-art .logo-mark { width: 3.4rem; height: 3.4rem; } }
 @media (prefers-reduced-motion: reduce) { .area-card { transition: none; } .area-card:hover { transform: none; } }
+
+/* The student and tutor areas: a menu down the side, and one page at a time beside it */
+.icon-set { position: absolute; width: 0; height: 0; overflow: hidden; }
+.nav-icon { width: 1.3rem; height: 1.3rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.app-shell { grid-template-columns: 13rem minmax(0, 1fr); gap: clamp(1.75rem, 4vw, 3rem); align-items: start; }
+.app-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; min-width: 0; }
+.app-main > * { min-width: 0; }
+.app-main .portal-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem 1rem; min-height: 2.6rem; }
+.app-main .portal-head h1 { margin: 0; font-size: clamp(1.7rem, 3.4vw, 2.1rem); }
+.app-tabs { position: sticky; top: 6rem; display: grid; gap: 0.2rem; }
+.app-tabs button { display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.7rem 0.9rem; background: none; border: 0; border-radius: 12px; font: inherit; font-size: 0.975rem; font-weight: 500; color: var(--ink-2); text-align: left; cursor: pointer; }
+.app-tabs button[hidden] { display: none; }
+.app-tabs button:hover { color: var(--ink); background: var(--card); }
+.app-tabs button[aria-current="true"] { color: var(--ink); background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.app-tabs button[aria-current="true"] .nav-icon { color: var(--brand); }
+.app-tabs .badge { margin-left: auto; }
+.nav-rest { display: grid; gap: 0.2rem; margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.app-tabs .nav-more { display: none; }
+
+/* Today */
+#s-today, #t-today { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+#s-today[hidden], #t-today[hidden] { display: none; }
+.today-part .portal-section-title { font-size: 1.15rem; margin-bottom: 0.7rem; }
+#s-today .next-lesson-wrap, #t-today .next-lesson { margin-bottom: 0; }
+#s-today .next-lesson, #t-today .next-lesson, .preview-body .next-lesson { padding: 1.4rem 1.5rem; }
+#s-today .next-lesson-when, #t-today .next-lesson-when { font-size: clamp(1.25rem, 2.6vw, 1.5rem); line-height: 1.25; margin-block: 0.15rem; }
+.do-list, .week-list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.do-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 1.1rem; }
+.do-row + .do-row, .week-list li + li { border-top: 1px solid var(--line); }
+.do-text { display: grid; gap: 0.1rem; min-width: 0; }
+.do-text strong { font-weight: 600; overflow-wrap: anywhere; }
+.do-text > span { color: var(--ink-2); font-size: 0.9rem; overflow-wrap: anywhere; }
+.do-row .btn { flex: none; }
+.do-row:first-child .btn { border-color: var(--brand); color: var(--brand); }
+.is-good { color: var(--success); font-weight: 600; }
+.week-list li { display: grid; grid-template-columns: 6.5rem 5rem minmax(0, 1fr) auto; align-items: baseline; gap: 0.75rem; padding: 0.7rem 1.1rem; }
+.week-list li.is-same { border-top-color: transparent; }
+.week-list strong { grid-column: 3; font-weight: 500; overflow-wrap: anywhere; }
+.week-day, .week-what { color: var(--ink-2); font-size: 0.9rem; }
+.week-time { grid-column: 2; font-variant-numeric: tabular-nums; }
+.week-list .is-off strong, .week-list .is-off .week-time { text-decoration: line-through; color: var(--ink-2); }
+
+/* Phones and tablets: the menu is a bar along the bottom, like an app */
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .portal:has(.app-shell) { padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
+  .app-tabs {
+    position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 40; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0;
+    padding: 0.35rem max(0.35rem, calc(50vw - 17rem)) calc(0.35rem + env(safe-area-inset-bottom, 0px)); background: var(--card); border-top: 1px solid var(--line);
+  }
+  .app-tabs button { position: relative; flex-direction: column; justify-content: center; gap: 0.2rem; min-height: 3.25rem; padding: 0.3rem 0; font-size: 0.75rem; text-align: center; white-space: nowrap; }
+  .app-tabs button:hover { background: none; }
+  .app-tabs button[aria-current="true"], .app-tabs .nav-more.is-here { color: var(--ink); background: none; }
+  .app-tabs button[aria-current="true"] .nav-icon, .app-tabs .nav-more.is-here .nav-icon { color: var(--brand); }
+  .app-tabs .badge { position: absolute; top: 0.1rem; left: calc(50% + 0.35rem); margin: 0; min-width: 1.1rem; height: 1.1rem; padding: 0 0.25rem; font-size: 0.66rem; }
+  .app-tabs .nav-more { display: flex; }
+  .nav-rest { display: none; position: absolute; right: max(0.6rem, calc(50vw - 17rem)); bottom: calc(100% + 0.5rem); width: 13.5rem; margin: 0; padding: 0.4rem; background: var(--card-bar); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.5); }
+  .app-tabs.is-open .nav-rest { display: grid; }
+  .nav-rest button { flex-direction: row; justify-content: flex-start; gap: 0.75rem; min-height: 2.9rem; padding: 0 0.9rem; font-size: 0.975rem; }
+  .nav-rest .badge { position: static; margin-left: auto; }
+}
+@media (max-width: 600px) {
+  .do-row { padding: 0.8rem 0.95rem; }
+  .week-list li { grid-template-columns: 5.4rem 4.3rem minmax(0, 1fr); gap: 0.1rem 0.5rem; padding: 0.7rem 0.95rem; }
+  .week-list .week-what { grid-column: 3; }
+}
+/* There are no page links in this header, so the name always fits */
+@media (min-width: 346px) { .site-header:has(#account) .brand-name { display: inline; } }

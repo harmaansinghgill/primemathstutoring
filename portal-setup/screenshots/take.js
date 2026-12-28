@@ -19,7 +19,9 @@ const server = http.createServer((q, r) => {
     await page.clock.setFixedTime(new Date('2027-01-15T16:20:00Z'));
     await page.goto(`http://localhost:${server.address().port}/portal${SCIENCE ? '?for=science' : ''}`);
     await page.waitForSelector('.next-lesson');
-    if (tab) await page.click(`#student-tabs [data-tab=${tab}]`);
+    if (tab) await page.evaluate((t) => document.querySelector(`#student-tabs [data-tab=${t}]`).click(), tab);
+    // The bar along the bottom of a phone would sit on top of the close-ups
+    if (width < 900) await page.addStyleTag({ content: '.app-tabs{display:none!important}' });
     await page.addStyleTag({ content: '.site-header{position:static!important} *{animation:none!important;transition:none!important}' });
     await page.waitForTimeout(150);
     return page;
@@ -32,7 +34,7 @@ const server = http.createServer((q, r) => {
     await page.context().close();
   };
   let p = await open(430, 900); await shot(p, 'lesson', '.next-lesson');
-  p = await open(430, 900); await p.click('[data-filter=marked]'); await p.waitForTimeout(100); await shot(p, 'homework', '#hw-h1 > summary', '#hw-h1 .hw-feedback', 14);
+  p = await open(430, 900, 'homework'); await p.click('[data-filter=marked]'); await p.waitForTimeout(100); await shot(p, 'homework', '#hw-h1 > summary', '#hw-h1 .hw-feedback', 14);
   p = await open(430, 900, 'messages'); await p.addStyleTag({ content: '.thread-list{max-height:none!important;height:auto!important}' }); await shot(p, 'messages', '.convo .window-bar', '.convo .thread-list', 0, 14);
   p = await open(430, 900, 'payments'); await p.addStyleTag({ content: '.window:has(.pay-box){visibility:hidden}' }); await shot(p, 'payments', '.portal-section-title:has(+ .pay-list)', '.pay-list', 18);
   p = await open(430, 900); await p.click('#bell'); await p.waitForTimeout(100); await shot(p, 'reminders', '#notif-panel', null, 0);

@@ -6,7 +6,10 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 
 ## What it does
 
+The menu is down the side on a computer. On a phone it's a bar along the bottom, with the less common pages under **More**.
+
 **Students**
+- **Today**, the first page: their next lesson with its Join button, homework to do, anything just marked, and new messages.
 - **Homework**, sorted into **To do**, **Handed in** and **Marked**. Each piece shows when it's due ("Due in 3 days", "Due tomorrow", "Missing"), the worksheet, and any questions to mark themselves.
 - **Handing in**: PDFs or photos, a note for the tutor, and their self-mark score. They can add more files (for example, photos of their marking) or remove a wrong one until it's marked.
 - **Marks and feedback**: their own marking, the tutor's marking and the total.
@@ -18,6 +21,7 @@ The student area at **primemathstutoring.co.uk/portal** runs on **Supabase**, a 
 - **Settings**: which emails they get, and their password.
 
 **Tutors and admins**
+- **Today**, the first page: your next lesson, everything that needs doing (each one opens the right place), and your next 7 days.
 - **Homework**: set it (with a worksheet, self-marking and answers), see who has handed in, mark it, change a due date, and comment on each student's work.
 - **Homework**, then **To mark**: everything handed in and waiting, oldest first. Tap one to open it and mark it.
 - **Messages**: every student's conversation, with unread counts.
@@ -364,3 +368,8 @@ To add another tutor, create their account the same way, then change their role 
 - **Free plan limits:** 1 GB of files, 50 MB per file, 500,000 Edge Function calls a month, which is plenty. Free projects pause after a week with no activity at all. If that happens, open the project in Supabase and click **Restore**.
 - **Checking emails:** in the SQL Editor, `select title, email_status, emailed_at from notifications order by created_at desc limit 20;` shows what was sent. `sent` means delivered to Resend; `off` means that person turned that kind of email off; `not_configured` means there was no Resend key yet.
 - **Data protection:** the student area stores students' names, emails, homework, messages and parents' emails. Add a privacy notice before you start using it with families.
+
+## Changing the portal
+
+After any change to `portal.js`, `papers.js` or `styles.css`, run `python3 portal-setup/stamp.py` before it goes live, so browsers fetch
+the new files straight away. If the student area looks different, retake the website's pictures of it with `portal-setup/screenshots/take.js`.

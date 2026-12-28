@@ -81,6 +81,8 @@ const server = http.createServer((q, r) => {
   // To mark is inside Homework, and the templates are inside Resources
   const tabTo = async (p, tab) => {
     const inside = { marking: 'homework', templates: 'resources' }[tab];
+    // On a phone the less common pages are under More
+    if (await p.locator(`.nav-rest [data-tab=${inside || tab}]`).count() && await p.locator('.nav-more:visible').count()) await p.locator('.nav-more:visible').click();
     if (inside) await p.locator(`.app-tabs [data-tab=${inside}]:visible`).click();
     await p.locator(`${inside ? '.sub-tabs' : '.app-tabs'} [data-tab=${tab}]:visible`).click();
   };
@@ -98,14 +100,17 @@ const server = http.createServer((q, r) => {
     await go(p, 'science'); await tabTo(p, 'homework');
     text = await p.locator('#s-homework').innerText();
     ok('science has only science homework', /Bonding/.test(text) && !/Surds/.test(text), text);
-    ok('science shows the physics lesson', /Physics with/.test(text) && !/Maths with/.test(text), text);
+    await tabTo(p, 'today'); text = await p.locator('#s-today').innerText();
+    ok('Today: only science, lesson and homework', /Physics with/.test(text) && /Bonding/.test(text) && !/Maths with/.test(text) && !/Surds/.test(text), text);
     ok('science name and colours', await area(p) === 'science' && /Prime Science/.test(await p.locator('.site-header .brand').innerText()) && /Prime Science/.test(await p.title())
       && await seen(p, '.site-header svg[data-brand=science]') && !(await seen(p, '.site-header svg[data-brand=maths]')));
     ok('no maths past papers in science', await p.locator('#tab-papers').isHidden());
     ok('science fits a phone', await fits(p)); await picture(p, 'science-student');
     await go(p, 'maths');
-    text = await p.locator('#s-homework').innerText();
-    ok('maths has only maths homework', /Surds/.test(text) && !/Bonding/.test(text) && /Maths with/.test(text) && !/Physics with/.test(text), text);
+    text = await p.locator('#s-today').innerText();
+    ok('Today: only maths, lesson and homework', /Surds/.test(text) && !/Bonding/.test(text) && /Maths with/.test(text) && !/Physics with/.test(text), text);
+    await tabTo(p, 'homework'); text = await p.locator('#s-homework').innerText();
+    ok('maths has only maths homework', /Surds/.test(text) && !/Bonding/.test(text), text);
     ok('maths name and colours', await area(p) === 'maths' && /Prime Maths/.test(await p.locator('.site-header .brand').innerText()));
     ok('the other half shows what\'s waiting', /Science\s*1/.test(await p.locator('#view-student .area-switch').innerText()));
     await p.click('#bell'); await p.click('.notif'); await p.waitForTimeout(150);
@@ -150,6 +155,10 @@ const server = http.createServer((q, r) => {
     ok('has to be maths, science or both', /Tick maths, science or both/.test(await p.locator('.intro-settings').innerText()) && !(await saved()));
     await p.locator('.intro-areas .tick', { hasText: 'Science' }).click(); await picture(p, 'intro-settings'); await p.click('.intro-settings [type=submit]'); await p.waitForTimeout(200);
     ok('saves which intro calls a tutor takes', ((await saved()) || {}).intro_areas + '' === 'science');
+    await tabTo(p, 'today'); text = await p.locator('#t-today').innerText();
+    ok('Today lists the marking for this half', /Mark [\s\S]*Energy stores/.test(text), text);
+    await p.locator('.do-row', { hasText: 'Energy stores' }).locator('button').click();
+    ok('and opens that piece', await seen(p, '#t-marking .mark-card[open] .mark-form'));
     await tabTo(p, 'marking'); ok('science marking', /Energy stores/.test(await p.locator('#t-marking').innerText()));
     await go(p, 'maths'); await tabTo(p, 'marking'); ok('not in maths', !/Energy stores/.test(await p.locator('#t-marking').innerText()));
     ok('maths homework subjects', await options('#hw-subject') === 'Maths,Further Maths');
