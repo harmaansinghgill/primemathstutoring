@@ -189,6 +189,8 @@ async function saveCheckout(id: string): Promise<'saved' | 'open' | 'expired' | 
 const money = (p: number) => '£' + (p / 100).toFixed(2).replace(/\.00$/, '');
 const ukDate = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' }).format(d);
 
+// Only families who are set up to pay are picked, so lessons waiting on anyone else can't fill the 25 places.
+// A lesson claimed over an hour ago with nothing to show for it was cut off half way: it's looked at again.
 async function chargeDue() {
   const rows = await sql`
     update public.lesson_sessions s set charge_claimed_at = now()
@@ -196,10 +198,13 @@ async function chargeDue() {
     where b.student_id = s.student_id and b.status = 'active' and b.livemode = ${LIVE} and p.id = s.student_id and p.hourly_rate_pence > 0
       and extract(hour from now() at time zone 'Europe/London') >= 10
       and s.id in (
-        select id from public.lesson_sessions
-        where status in ('happened', 'late_cancel') and charge_status is null and charge_claimed_at is null
-          and (starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date
-        order by starts_at limit 25 for update skip locked)
+        select w.id from public.lesson_sessions w
+        join public.billing_accounts wb on wb.student_id = w.student_id and wb.status = 'active' and wb.livemode = ${LIVE}
+        join public.profiles wp on wp.id = w.student_id and wp.hourly_rate_pence > 0
+        where w.status in ('happened', 'late_cancel') and w.charge_status is null
+          and (w.charge_claimed_at is null or w.charge_claimed_at < now() - interval '1 hour')
+          and (w.starts_at at time zone 'Europe/London')::date < (now() at time zone 'Europe/London')::date
+        order by w.starts_at limit 25 for update of w skip locked)
     returning s.*, b.stripe_customer_id, b.payment_method_id, b.method_type, b.mandate_id, p.hourly_rate_pence, p.full_name`;
   let charged = 0;
   for (const s of rows) {
@@ -208,7 +213,10 @@ async function chargeDue() {
     if (amount <= 0) { await sql`update public.lesson_sessions set charge_claimed_at = null, status = 'cancelled' where id = ${s.id}`; continue; }
     const what = `${s.subject || 'Maths'} lesson, ${ukDate(new Date(s.starts_at))} (${s.minutes} min)${s.status === 'late_cancel' ? ', late cancellation' : ''}`;
     try {
-      const pi = await stripe('POST', 'payment_intents', {
+      // If an earlier try got through to Stripe but its answer never got back to us, use that payment: never charge twice.
+      const before = await stripe('GET', 'payment_intents', { customer: s.stripe_customer_id, limit: 100 });
+      const pi = (before.data || []).find((x: { status: string; metadata?: { session_id?: string } }) =>
+        x.metadata?.session_id === s.id && (x.status === 'succeeded' || x.status === 'processing')) || await stripe('POST', 'payment_intents', {
         amount, currency: 'gbp', customer: s.stripe_customer_id, payment_method: s.payment_method_id,
         payment_method_types: [s.method_type], confirm: true,
         ...(s.method_type === 'bacs_debit' ? { mandate: s.mandate_id || undefined } : { off_session: true }),
