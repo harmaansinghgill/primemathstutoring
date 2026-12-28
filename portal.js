@@ -1860,7 +1860,7 @@
 
   // --- Paying for lessons (Stripe) ------------------------------------------------------------------
   // Families set up Direct Debit (or a card or Apple Pay) on Stripe's own page: no card or bank details
-  // ever touch this website. Tutors confirm each lesson happened; it's charged the morning after.
+  // ever touch this website. Tutors confirm each lesson happened; it's charged about an hour later.
   var Pay = (function () {
     var mode = null;
     var TZ = 'Europe/London';
@@ -1885,9 +1885,17 @@
       var p = feePercent();
       return p >= 100 ? 'the full lesson price' : p <= 0 ? 'nothing' : p + '% of the lesson price';
     }
-    function chargeDay(s) {
-      var d = new Date(new Date(s.starts_at).getTime() + 24 * 3600000);
-      return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+    // An hour after it's confirmed (or after payments are set up), and never before the lesson itself
+    function chargeAt(s) {
+      var b = billingOf(s.student_id) || {};
+      return new Date(Math.max(new Date(s.marked_at || 0).getTime() + 3600000, new Date(b.set_up_at || 0).getTime() + 3600000, new Date(s.starts_at).getTime()));
+    }
+    // "in the next few minutes", "at about 10:25pm" or "on Tue 29 Dec at about 5:00pm"
+    function chargeWhen(s) {
+      var at = chargeAt(s);
+      if (at <= new Date()) return 'in the next few minutes';
+      var time = when(at).split(', ').pop();
+      return ukKey(at) === ukKey(new Date()) ? 'at about ' + time : 'on ' + when(at).replace(', ' + time, '') + ' at about ' + time;
     }
     // --- Cancellations: we care how much notice they gave, and why ---
     var REASONS = [['ill', 'Ill'], ['emergency', 'Family emergency'], ['school', 'School event or trip'], ['exams', 'Exams or revision'],
@@ -1937,14 +1945,33 @@
       var b = billingOf(s.student_id);
       if (!b || b.status !== 'active') return [late + 'to pay once payments are set up', 'is-due'];
       if (!rateOf(s.student_id)) return [late + (forStaff ? 'no price set (Students tab)' : 'to pay'), 'is-due'];
-      var today = ukKey(new Date()), day = ukKey(new Date(s.starts_at));
-      return [late + (day < today ? 'being charged today' : 'charged on ' + chargeDay(s)), 'is-handed-in'];
+      return [late + 'payment goes out ' + chargeWhen(s), 'is-handed-in'];
     }
     // Marked, not charged yet, and the family is set up to pay (one that was cut off half way counts after an hour)
     function canCharge(s) {
       var b = billingOf(s.student_id);
       return (s.status === 'happened' || s.status === 'late_cancel') && !s.charge_status && b && b.status === 'active' && amountOf(s) > 0 &&
         rateOf(s.student_id) > 0 && new Date(s.starts_at) <= new Date() && (!s.charge_claimed_at || new Date() - new Date(s.charge_claimed_at) > 3600000);
+    }
+    // Still needs something: confirming, charging, or sorting out. Everything else is done.
+    function isActive(s) {
+      return s.status === 'to_check' || ((s.status === 'happened' || s.status === 'late_cancel') && (!s.charge_status || s.charge_status === 'processing' || s.charge_status === 'failed'));
+    }
+    // The two things an active lesson goes through: confirmed, then paid
+    function stepsHtml(s) {
+      var who = s.marked_by === me.id ? 'You' : firstName(nameOf(s.marked_by)), b = billingOf(s.student_id), one, two;
+      var tutor = s.tutor_id === me.id ? 'you' : firstName(nameOf(s.tutor_id));
+      if (pendingCancel(s)) one = ['wait', 'Cancelled', 'waiting for ' + tutor + ' to decide whether to charge'];
+      else if (s.status === 'to_check') one = ['wait', 'Not confirmed yet', 'waiting for ' + tutor];
+      else one = ['ok', s.status === 'late_cancel' ? 'Late cancellation, ' + (who === 'You' ? 'you' : who) + ' chose to charge it' : 'Confirmed by ' + (who === 'You' ? 'you' : who), when(s.marked_at || s.starts_at)];
+      if (s.status === 'to_check') two = ['off', 'Payment', 'nothing is taken until it\'s confirmed'];
+      else if (s.charge_status === 'processing') two = ['wait', 'Direct Debit going through', 'takes about three working days'];
+      else if (s.charge_status === 'failed') two = ['bad', 'Payment failed', s.charge_error || (s.charged_at ? 'tried ' + when(s.charged_at) : '')];
+      else if (!b || b.status !== 'active') two = ['bad', 'Can\'t be charged yet', 'the family hasn\'t set up payments'];
+      else if (!amountOf(s) || !rateOf(s.student_id)) two = ['bad', 'Can\'t be charged yet', 'there\'s no price on the student\'s card'];
+      else two = ['wait', 'Not paid yet', 'goes out by itself ' + chargeWhen(s)];
+      return '<ul class="pay-steps">' + [one, two].map(function (x) {
+        return '<li class="is-' + x[0] + '"><span class="pay-dot" aria-hidden="true">' + ({ ok: '&#10003;', bad: '!' }[x[0]] || '') + '</span><span><strong>' + esc(x[1]) + '</strong>' + (x[2] ? '<span class="pay-step-more">' + esc(cap(x[2])) + '</span>' : '') + '</span></li>'; }).join('') + '</ul>';
     }
     // Who said what, and when it was charged: "Jeet said it happened, Mon 28 Dec, 9:24pm"
     function trailHtml(s) {
@@ -1986,10 +2013,10 @@
       var box;
       if (b && b.status === 'active') {
         box = '<p class="pay-ok"><span aria-hidden="true">&#10003;</span> <strong>' + esc(b.method_label || 'Payments set up') + '</strong></p>' +
-          '<p class="portal-muted">Set up ' + esc(formatDate(b.set_up_at, true)) + '. Each lesson is paid automatically the morning after it happens, and Stripe emails a receipt every time.</p>' +
+          '<p class="portal-muted">Set up ' + esc(formatDate(b.set_up_at, true)) + '. Each lesson is paid automatically about an hour after your tutor confirms it, and Stripe emails a receipt every time.</p>' +
           '<div class="intro-actions"><button type="button" class="text-button" data-pay-setup>Change how you pay</button></div>';
       } else {
-        box = '<p>Lessons are paid automatically the morning after each one, by <strong>Direct Debit</strong>. You can use a card, Apple Pay or Google Pay instead if you prefer.</p>' +
+        box = '<p>Lessons are paid automatically about an hour after your tutor confirms each one, by <strong>Direct Debit</strong>. You can use a card, Apple Pay or Google Pay instead if you prefer.</p>' +
           '<p class="portal-muted portal-small">You enter your details on Stripe\'s secure page, not on our website, so we never see or store them. Stripe handles payments for millions of businesses.</p>' +
           (b && b.status === 'pending' ? '<p class="portal-muted portal-small">If you\'ve just finished on Stripe\'s page, it will show here within a few minutes.</p>' : '') +
           '<div class="intro-actions"><button type="button" class="btn" data-pay-setup>Set up payments</button>' +
@@ -2026,8 +2053,9 @@
       var others = admin ? all.filter(function (x) { return x.status === 'to_check' && !mine(x); }).sort(byDate) : [];
       var check = all.filter(function (x) { return x.status === 'to_check' && !x.cancelled_at; }).sort(byDate);
       var cancels = all.filter(pendingCancel).sort(byDate);
-      var recent = all.filter(function (x) { return x.status !== 'to_check'; }).slice(0, 40);
-      var row = function (x, ask) {
+      // how: 'ask' has the buttons to confirm it, 'active' and 'done' are for the two halves of the record
+      var row = function (x, how) {
+        var ask = how === 'ask' || x.status === 'to_check', live = how === 'active';
         var st = statusOf(x, true), amt = amountOf(x), id = esc(x.id), acts;
         if (ask && x.cancelled_at) {
           // A cancellation waiting for the tutor's decision, with the house rule's suggestion first.
@@ -2048,37 +2076,46 @@
               return '<button type="button" class="btn btn-small' + (t === me.id ? '' : ' btn-ghost') + '" data-taught="' + esc(t) + '" data-id="' + id + '">' + (t === me.id ? 'I' : esc(firstName(nameOf(t)))) + ' taught it</button>'; }).join('')
             : '<button type="button" class="btn btn-small" data-mark="happened" data-id="' + id + '">Yes, it happened</button>') +
             '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(x.lesson_id) + '" data-date="' + ukKey(new Date(x.starts_at)) + '" data-starts="' + esc(x.starts_at) + '">No, it was cancelled</button>';
-        } else acts = (admin && canCharge(x) ? '<button type="button" class="btn btn-small" data-pay-now="' + id + '">Charge ' + money(amt) + ' now</button>' : '') +
-            ((!x.charge_status || x.charge_status === 'free') && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
-            (admin && x.charge_status === 'paid' ? '<button type="button" class="text-button res-delete" data-pay-refund="' + esc(x.id) + '">Refund</button>' : '') +
-            (admin && x.charge_status === 'failed' ? '<button type="button" class="text-button" data-pay-retry="' + esc(x.id) + '">Try again</button>' : '') +
-            (x.charge_status === 'failed' ? '<button type="button" class="text-button" data-mark="cancelled" data-id="' + esc(x.id) + '">Don\'t charge</button>' : '');
-        return '<li class="pay-row' + (ask ? ' is-ask' : '') + '"><div><p class="pay-when">' + esc(firstName(nameOf(x.student_id))) + ', ' + esc(when(x.starts_at)) + '</p>' +
+        } else {
+          var change = (!x.charge_status || x.charge_status === 'free') && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + id + '">Change</button>' : '';
+          acts = live ? (admin && canCharge(x) ? '<button type="button" class="btn btn-small" data-pay-now="' + id + '">Charge ' + money(amt) + ' now</button>' : '') + change +
+              (admin && x.charge_status === 'failed' ? '<button type="button" class="btn btn-small" data-pay-retry="' + id + '">Try again</button>' : '') +
+              (x.charge_status === 'failed' ? '<button type="button" class="text-button" data-mark="cancelled" data-id="' + id + '">Don\'t charge</button>' : '')
+            : moreMenu(firstName(nameOf(x.student_id)) + ', ' + when(x.starts_at), [change, admin && x.charge_status === 'paid' ? '<button type="button" class="text-button res-delete" data-pay-refund="' + id + '">Refund</button>' : '']);
+        }
+        return '<li class="pay-row' + (how === 'ask' ? ' is-ask' : how === 'done' ? ' is-done' : '') + '"><div><p class="pay-when">' + esc(firstName(nameOf(x.student_id))) + ', ' + esc(when(x.starts_at)) + '</p>' +
           '<p class="portal-muted portal-small">' + esc((x.subject || 'Maths') + ', ' + lengthText(x.minutes)) + (who === 'all' && x.tutor_id !== me.id ? ', with ' + esc(firstName(nameOf(x.tutor_id))) : '') + '</p></div>' +
           '<span class="pay-amt">' + (amt && showsAmount(x) ? money(amt) : '') + '</span>' +
-          (ask && !x.cancelled_at ? '' : '<span class="chip-status ' + st[1] + '">' + esc(cap(st[0])) + '</span>') +
+          (live || (ask && !x.cancelled_at) ? '' : '<span class="chip-status ' + st[1] + '">' + esc(cap(st[0])) + '</span>') +
           (x.cancelled_at ? '<p class="portal-small pay-note">' + cancelLine(x) + '</p>' : '') +
-          (ask ? '' : trailHtml(x)) +
+          (live ? stepsHtml(x) : ask ? '' : trailHtml(x)) +
           '<div class="intro-actions pay-acts">' + acts + '</div></li>';
       };
       if (part === 'record') {
-        var failed = recent.filter(function (x) { return x.charge_status === 'failed'; }).length;
-        var ready = admin ? recent.filter(canCharge) : [];
+        var act = others.concat(all.filter(function (x) { return x.status !== 'to_check' && isActive(x); }).sort(byDate));
+        var done = all.filter(function (x) { return !isActive(x); });
+        var failed = act.filter(function (x) { return x.charge_status === 'failed'; }).length;
+        var ready = act.filter(canCharge), own = check.length + cancels.length - others.length;
         var news = [];
         if (failed) news.push('<strong class="is-bad">' + plural(failed, 'payment') + ' didn\'t go through</strong>');
-        if (ready.length) news.push(plural(ready.length, 'lesson') + ' to be charged (' + money(ready.reduce(function (t, x) { return t + amountOf(x); }, 0)) + ')');
-        if (others.length) news.push(others.length + ' waiting for another tutor');
-        return fold('lessons-register', 'Lesson register and payments', news.length ? news.join(' &middot; ') : 'Past lessons, what was paid, and the late cancellation fee',
-          (others.length ? '<h3 class="pay-sub">Waiting for the tutor to confirm</h3><ul class="pay-list">' + others.map(function (x) { return row(x, true); }).join('') + '</ul><h3 class="pay-sub">Confirmed</h3>' : '') +
-          (recent.length ? '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul>' : '<p class="empty">Lessons show here once they\'ve been marked.</p>') + feeSettingHtml());
+        if (others.length) news.push(others.length + ' not confirmed yet');
+        if (ready.length) news.push(ready.length + ' confirmed, waiting to be paid (' + money(ready.reduce(function (t, x) { return t + amountOf(x); }, 0)) + ')');
+        var group = function (key, title, note, list, how, empty, open) {
+          return fold(key, title + ' <span class="pay-count">' + list.length + '</span>', note, list.length ? '<ul class="pay-list">' + list.slice(0, 40).map(function (x) { return row(x, how); }).join('') + '</ul>' +
+            (list.length > 40 ? '<p class="portal-muted portal-small">The latest 40 of ' + list.length + '.</p>' : '') : '<p class="empty">' + empty + '</p>', open);
+        };
+        return fold('lessons-register', 'Lesson register and payments', news.length ? news.join(' &middot; ') : 'Nothing waiting. Past lessons and what was paid',
+          (admin && own > 0 ? '<p class="portal-muted portal-small">' + (own === 1 ? 'One of your own lessons needs' : own + ' of your own lessons need') + ' an answer, at the top of this page.</p>' : '') +
+          group('register-active', 'Active', 'Waiting to be confirmed or paid', act, 'active', 'Nothing waiting. Every lesson is confirmed and paid.', true) +
+          group('register-done', 'Done', 'Paid, free, refunded, or cancelled without a charge', done, 'done', 'Lessons move here once they\'re paid, or cancelled without a charge.', false) + feeSettingHtml(), admin && act.length > 0);
       }
       return '<div class="register-wrap"><div data-pay-banner>' + testBanner() + '</div>' +
         (cancels.length ? '<section class="register"><h2 class="portal-section-title">Cancellations: charge or not?</h2>' +
-          '<p class="portal-muted portal-small">The suggestion follows the 24-hour rule: free with 24 hours\' notice or more, or if they\'re ill or it\'s an emergency. You make the final call, and can change the fee for each one. Charged ones go out from 10am the day after the lesson.</p>' +
-          '<ul class="pay-list">' + cancels.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') +
+          '<p class="portal-muted portal-small">The suggestion follows the 24-hour rule: free with 24 hours\' notice or more, or if they\'re ill or it\'s an emergency. You make the final call, and can change the fee for each one. If you charge one, it goes out about an hour later, and never before the lesson time.</p>' +
+          '<ul class="pay-list">' + cancels.map(function (x) { return row(x, 'ask'); }).join('') + '</ul></section>' : '') +
         (check.length ? '<section class="register"><h2 class="portal-section-title">Did these lessons happen?</h2>' +
-          '<p class="portal-muted portal-small">Only lessons marked as happened are charged, from 10am the next morning.</p>' +
-          '<ul class="pay-list">' + check.map(function (x) { return row(x, true); }).join('') + '</ul></section>' : '') + '</div>';
+          '<p class="portal-muted portal-small">Only lessons marked as happened are charged, about an hour after you confirm. Pressed the wrong button? You can change it until then.</p>' +
+          '<ul class="pay-list">' + check.map(function (x) { return row(x, 'ask'); }).join('') + '</ul></section>' : '') + '</div>';
     }
 
     // The default late cancellation fee: an admin sets it; tutors see it.
@@ -2175,7 +2212,7 @@
     // A tutor gets a student's set-up link to send to a parent.
     function shareLink(url, name) {
       var text = 'Hi, here\'s the secure Stripe link to set up payments for ' + (name || 'lessons') + ' with ' + AREAS[area].brand + '. ' +
-        'Lessons are then paid automatically the morning after each one, by Direct Debit (or card or Apple Pay if you prefer): ' + url;
+        'Lessons are then paid automatically about an hour after each one is confirmed, by Direct Debit (or card or Apple Pay if you prefer): ' + url;
       return '<div class="pay-share"><p class="portal-small">This link works for 24 hours. Send it to the parent:</p>' +
         '<input class="pay-url" readonly value="' + esc(url) + '">' +
         '<div class="intro-actions"><a class="btn btn-small btn-wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(text) + '">WhatsApp it</a>' +
@@ -2262,7 +2299,7 @@
       var now = e.target.closest('[data-pay-now]');
       if (now) {
         var ses = by(D.sessions, 'id', now.dataset.payNow)[0];
-        if (!ses || !confirm('Charge ' + firstName(nameOf(ses.student_id)) + '\'s family ' + money(amountOf(ses)) + ' now for ' + when(ses.starts_at) + '? If you leave it, it goes out by itself from 10am the day after the lesson.')) return;
+        if (!ses || !confirm('Charge ' + firstName(nameOf(ses.student_id)) + '\'s family ' + money(amountOf(ses)) + ' now for ' + when(ses.starts_at) + '? If you leave it, it goes out by itself ' + chargeWhen(ses) + '.')) return;
         now.disabled = true;
         call({ action: 'charge', session_id: ses.id }).then(function (r) {
           return refresh().then(function () { if (r && r.status === 'failed') alert('The payment didn\'t go through. ' + (r.error || '')); });
@@ -2489,9 +2526,9 @@
       var waiting = me.role === 'admin' && allOk ? staffList().filter(function (p) { return p.id !== m.by && !(m.hosts || {})[p.id]; }).map(function (p) { return firstName(p.full_name || p.email); }) : [];
       root.innerHTML = top + Pay.registerHtml(who, 'asks') +
         '<section class="lessons-coming" data-coming>' + comingHtml() + '</section><div class="folds">' +
+        Pay.registerHtml(who, 'record') +
         fold('lessons-all', 'Weekly lessons', active().length ? plural(active().length, 'lesson') + ' every week. Change or stop one here' : 'None yet', '<div data-all>' + allHtml() + '</div>') +
         fold('lessons-add', 'Add a weekly lesson', 'Choose a student, day and time', '<div class="form">' + formHtml(null) + '</div>', !active().length) +
-        Pay.registerHtml(who, 'record') +
         (tucked ? fold('lessons-google', 'Google Meet', '<span class="dot-ok" aria-hidden="true"></span>Connected' + (waiting.length ? '. ' + esc(waiting.join(' and ')) + ' still need' + (waiting.length > 1 ? '' : 's') + ' to connect a Google account' : ''), tucked, !!flash) : '') + '</div>';
       flash = null;
     }

@@ -924,6 +924,7 @@ details[open] > .sum::after { margin-top: 0.25rem; transform: rotate(-135deg); }
 .fold-main { border-color: color-mix(in srgb, var(--brand) 50%, var(--line)); background: color-mix(in srgb, var(--brand) 7%, var(--card)); }
 .fold-main .sum-title { color: var(--brand); }
 .fold .hw-card, .fold .lesson-row, .fold .pay-row { background: var(--paper-2); }
+.fold .fold .pay-row { background: var(--card); }
 details.portal-note { display: block; padding: 0; }
 details.portal-note > .sum { padding: 0.85rem 1.2rem; }
 details.portal-note[open] > .sum { border-bottom: 1px solid var(--line); }
@@ -1365,8 +1366,21 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .pay-row.is-ask { border-color: var(--brand); }
 .pay-row p { margin: 0; }
 .pay-when { font-weight: 600; }
-.pay-sub { margin: 0 0 0.6rem; font-size: 1rem; }
-.pay-list + .pay-sub { margin-top: 1.4rem; }
+.pay-count { display: inline-block; min-width: 1.5rem; margin-left: 0.35rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--line); font-size: 0.8rem; text-align: center; font-variant-numeric: tabular-nums; }
+.pay-steps { grid-column: 1 / -1; list-style: none; margin: 0.35rem 0 0.25rem; padding: 0; display: grid; gap: 0.55rem; }
+.pay-steps li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: 0.6rem; align-items: start; font-size: 0.95rem; line-height: 1.45; }
+.pay-steps strong { font-weight: 600; }
+.pay-step-more { display: block; font-size: 0.875rem; color: var(--ink-2); }
+.pay-dot { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border: 2px solid var(--line); border-radius: 50%; font-size: 0.8rem; font-weight: 700; line-height: 1; }
+.is-ok .pay-dot { border-color: var(--success); background: var(--success); color: var(--paper); }
+.is-ok strong { color: var(--success); }
+.is-wait .pay-dot { border-color: var(--brand); }
+.is-bad .pay-dot { border-color: var(--error); color: var(--error); }
+.pay-steps .is-bad { font-weight: 400; color: inherit; }
+.pay-steps .is-bad strong { color: var(--error); }
+.pay-steps .is-off strong { color: var(--ink-2); }
+.pay-row.is-done .pay-acts { grid-column: -2 / -1; justify-self: end; align-self: end; margin: 0; }
+.pay-row.is-done .pay-note { grid-column: 1 / -2; }
 .pay-amt { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pay-acts { grid-column: 1 / -1; }
 .pay-acts:empty { display: none; }

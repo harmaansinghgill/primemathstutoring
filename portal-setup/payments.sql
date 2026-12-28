@@ -6,7 +6,7 @@
 --     "Did it happen?". Only lessons marked as happened are charged.
 --   * Families set up Direct Debit (or a card or Apple Pay) on Stripe's own page, from the Payments tab.
 --     No card or bank details ever touch this website.
---   * From 10am the morning after, each lesson marked as happened is charged automatically.
+--   * About an hour after it's marked as happened, each lesson is charged automatically (see charge-timing.sql).
 --   * The `payments` Edge Function talks to Stripe; the database only keeps what Stripe tells it.
 
 -- Price per hour, in pence (2500 = £25). Only staff can change profiles.

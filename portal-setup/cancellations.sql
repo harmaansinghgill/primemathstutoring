@@ -149,7 +149,7 @@ begin
 end;
 $$;
 
--- Late cancellations are charged too, the morning after the lesson would have been.
+-- Late cancellations are charged too. (charge-timing.sql replaces this with an hour after it's confirmed.)
 create or replace function public.payments_due() returns boolean
 language sql stable security definer set search_path = public as $$
   select
