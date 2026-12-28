@@ -1533,13 +1533,14 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 /* ---- Maths and science in the student area ----
    Science has its own colours, so it's always clear which half you're in. */
 html[data-area="science"] {
-  --paper: #0A0A0B; --paper-2: #111113; --ink-2: #A6A6A2; --line: #26262A; --grid: #161618;
-  --brand: #6E8BFF; --brand-hover: #93A9FF; --on-brand: #0A0A0B; --highlight: #6E8BFF; --on-highlight: #0A0A0B;
-  --band: #151517; --on-band-2: #A6A6A2; --card: #141416; --card-bar: #1B1B1E;
-  --logo-prime: #E8AE4A; --logo-dot: #3A3A42; --logo-line: #6E8BFF;
+  --paper: #070A12; --paper-2: #0B101B; --ink: #F1F4FA; --on-band: #F1F4FA; --ink-2: #A3ACBD; --line: #212A3B; --grid: #0F1522;
+  --brand: #63DCCB; --brand-hover: #8BE9DC; --on-brand: #04110F; --highlight: #63DCCB; --on-highlight: #04110F;
+  --band: #0D1320; --on-band-2: #A3ACBD; --card: #0E1420; --card-bar: #141C2B;
+  --logo-prime: #F2B84B; --logo-dot: #33405A; --logo-line: #63DCCB;
 }
 .logo-mark .c { fill: var(--logo-line); }
-.logo-science { --logo-stroke: 8; }
+.logo-science { --logo-stroke: 8.5; }
+.logo-science .s { stroke-linecap: round; }
 .area-switch { display: inline-flex; flex: none; gap: 0.2rem; padding: 0.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
 .area-switch button { background: none; border: 0; border-radius: 999px; padding: 0.4rem 1rem; font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .area-switch button:hover { color: var(--ink); }
@@ -1552,7 +1553,7 @@ html[data-area="science"] {
   border: 1px solid #2A2A2F; border-radius: 20px; font: inherit; color: #F4F4F2; cursor: pointer;
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
-.area-card[data-area-go="science"] { --logo-line: #6E8BFF; --logo-prime: #E8AE4A; --logo-dot: #3A3A42; --tint: #6E8BFF; background-color: #141416; border-color: #26262A; }
+.area-card[data-area-go="science"] { --logo-line: #63DCCB; --logo-prime: #F2B84B; --logo-dot: #33405A; --tint: #63DCCB; background-color: #0E1420; border-color: #212A3B; }
 .area-card:hover, .area-card:focus-visible { border-color: var(--tint); transform: translateY(-2px); }
 .area-card:focus-visible { outline-color: var(--tint); }
 .area-art .logo-mark { width: 4.5rem; height: 4.5rem; display: block; }
