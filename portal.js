@@ -1940,6 +1940,21 @@
       var today = ukKey(new Date()), day = ukKey(new Date(s.starts_at));
       return [late + (day < today ? 'being charged today' : 'charged on ' + chargeDay(s)), 'is-handed-in'];
     }
+    // Marked, not charged yet, and the family is set up to pay (one that was cut off half way counts after an hour)
+    function canCharge(s) {
+      var b = billingOf(s.student_id);
+      return (s.status === 'happened' || s.status === 'late_cancel') && !s.charge_status && b && b.status === 'active' && amountOf(s) > 0 &&
+        rateOf(s.student_id) > 0 && new Date(s.starts_at) <= new Date() && (!s.charge_claimed_at || new Date() - new Date(s.charge_claimed_at) > 3600000);
+    }
+    // Who said what, and when it was charged: "Jeet said it happened, Mon 28 Dec, 9:24pm"
+    function trailHtml(s) {
+      var out = [];
+      if (s.marked_by && s.marked_at) {
+        out.push(esc(s.marked_by === me.id ? 'You' : firstName(nameOf(s.marked_by))) + ' ' + (s.status === 'happened' ? 'said it happened' : s.status === 'late_cancel' ? 'chose to charge it' : 'marked it as not charged') + ', ' + esc(when(s.marked_at)));
+      }
+      if (s.charged_at && s.charge_status !== 'free') out.push((s.charge_status === 'failed' ? 'Tried ' : 'Charged ') + esc(when(s.charged_at)));
+      return out.length ? '<p class="portal-muted portal-small pay-note">' + out.join(' &middot; ') + '</p>' : '';
+    }
     function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
     function testBanner() {
       return mode === 'test' ? '<p class="pay-test">Test mode: no real money is taken. Use Stripe\'s test bank details.</p>' : '';
@@ -2002,12 +2017,16 @@
     // part: 'asks' is what needs an answer now, 'record' is everything already dealt with, folded away.
     function registerHtml(who, part) {
       loadMode();
-      var all = (D.sessions || []).filter(function (x) { return who === 'all' || x.tutor_id === me.id || (x.status === 'to_check' && openToTeam(x)); });
+      var admin = me.role === 'admin';
+      var mine = function (x) { return x.tutor_id === me.id || (x.status === 'to_check' && openToTeam(x)); };
+      // An admin's record always covers every tutor, with the lessons other tutors still have to confirm
+      if (admin) who = part === 'record' ? 'all' : 'mine';
+      var all = (D.sessions || []).filter(function (x) { return who === 'all' || mine(x); });
       var byDate = function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); };
+      var others = admin ? all.filter(function (x) { return x.status === 'to_check' && !mine(x); }).sort(byDate) : [];
       var check = all.filter(function (x) { return x.status === 'to_check' && !x.cancelled_at; }).sort(byDate);
       var cancels = all.filter(pendingCancel).sort(byDate);
       var recent = all.filter(function (x) { return x.status !== 'to_check'; }).slice(0, 40);
-      var admin = me.role === 'admin';
       var row = function (x, ask) {
         var st = statusOf(x, true), amt = amountOf(x), id = esc(x.id), acts;
         if (ask && x.cancelled_at) {
@@ -2029,7 +2048,8 @@
               return '<button type="button" class="btn btn-small' + (t === me.id ? '' : ' btn-ghost') + '" data-taught="' + esc(t) + '" data-id="' + id + '">' + (t === me.id ? 'I' : esc(firstName(nameOf(t)))) + ' taught it</button>'; }).join('')
             : '<button type="button" class="btn btn-small" data-mark="happened" data-id="' + id + '">Yes, it happened</button>') +
             '<button type="button" class="text-button" data-cancel-open data-lesson="' + esc(x.lesson_id) + '" data-date="' + ukKey(new Date(x.starts_at)) + '" data-starts="' + esc(x.starts_at) + '">No, it was cancelled</button>';
-        } else acts = ((!x.charge_status || x.charge_status === 'free') && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
+        } else acts = (admin && canCharge(x) ? '<button type="button" class="btn btn-small" data-pay-now="' + id + '">Charge ' + money(amt) + ' now</button>' : '') +
+            ((!x.charge_status || x.charge_status === 'free') && !x.charge_claimed_at ? '<button type="button" class="text-button" data-mark="to_check" data-id="' + esc(x.id) + '">Change</button>' : '') +
             (admin && x.charge_status === 'paid' ? '<button type="button" class="text-button res-delete" data-pay-refund="' + esc(x.id) + '">Refund</button>' : '') +
             (admin && x.charge_status === 'failed' ? '<button type="button" class="text-button" data-pay-retry="' + esc(x.id) + '">Try again</button>' : '') +
             (x.charge_status === 'failed' ? '<button type="button" class="text-button" data-mark="cancelled" data-id="' + esc(x.id) + '">Don\'t charge</button>' : '');
@@ -2038,11 +2058,18 @@
           '<span class="pay-amt">' + (amt && showsAmount(x) ? money(amt) : '') + '</span>' +
           (ask && !x.cancelled_at ? '' : '<span class="chip-status ' + st[1] + '">' + esc(cap(st[0])) + '</span>') +
           (x.cancelled_at ? '<p class="portal-small pay-note">' + cancelLine(x) + '</p>' : '') +
+          (ask ? '' : trailHtml(x)) +
           '<div class="intro-actions pay-acts">' + acts + '</div></li>';
       };
       if (part === 'record') {
         var failed = recent.filter(function (x) { return x.charge_status === 'failed'; }).length;
-        return fold('lessons-register', 'Lesson register and payments', failed ? '<strong class="is-bad">' + plural(failed, 'payment') + ' didn\'t go through</strong>' : 'Past lessons, what was paid, and the late cancellation fee',
+        var ready = admin ? recent.filter(canCharge) : [];
+        var news = [];
+        if (failed) news.push('<strong class="is-bad">' + plural(failed, 'payment') + ' didn\'t go through</strong>');
+        if (ready.length) news.push(plural(ready.length, 'lesson') + ' to be charged (' + money(ready.reduce(function (t, x) { return t + amountOf(x); }, 0)) + ')');
+        if (others.length) news.push(others.length + ' waiting for another tutor');
+        return fold('lessons-register', 'Lesson register and payments', news.length ? news.join(' &middot; ') : 'Past lessons, what was paid, and the late cancellation fee',
+          (others.length ? '<h3 class="pay-sub">Waiting for the tutor to confirm</h3><ul class="pay-list">' + others.map(function (x) { return row(x, true); }).join('') + '</ul><h3 class="pay-sub">Confirmed</h3>' : '') +
           (recent.length ? '<ul class="pay-list">' + recent.map(function (x) { return row(x, false); }).join('') + '</ul>' : '<p class="empty">Lessons show here once they\'ve been marked.</p>') + feeSettingHtml());
       }
       return '<div class="register-wrap"><div data-pay-banner>' + testBanner() + '</div>' +
@@ -2230,6 +2257,16 @@
         if (!confirm('Refund this lesson in full? The family gets the money back in 5 to 10 days.')) return;
         refund.disabled = true;
         call({ action: 'refund', session_id: refund.dataset.payRefund }).then(refresh).catch(function (err) { refund.disabled = false; alert(friendly(err)); });
+        return;
+      }
+      var now = e.target.closest('[data-pay-now]');
+      if (now) {
+        var ses = by(D.sessions, 'id', now.dataset.payNow)[0];
+        if (!ses || !confirm('Charge ' + firstName(nameOf(ses.student_id)) + '\'s family ' + money(amountOf(ses)) + ' now for ' + when(ses.starts_at) + '? If you leave it, it goes out by itself from 10am the day after the lesson.')) return;
+        now.disabled = true;
+        call({ action: 'charge', session_id: ses.id }).then(function (r) {
+          return refresh().then(function () { if (r && r.status === 'failed') alert('The payment didn\'t go through. ' + (r.error || '')); });
+        }).catch(function (err) { now.disabled = false; alert(friendly(err)); });
         return;
       }
       var retry = e.target.closest('[data-pay-retry]');
@@ -2869,6 +2906,9 @@
       if (admin) {
         var failed = (D.sessions || []).filter(function (x) { return x.charge_status === 'failed'; });
         if (failed.length) out.push(row(plural(failed.length, 'payment') + ' didn\'t go through', failed.length === 1 ? person(failed[0].student_id) + ', ' + esc(Pay.when(failed[0].starts_at)) : '', 'Look', { tab: 'lessons', open: 'lessons-register' }));
+        (D.sessions || []).filter(function (x) { return x.status === 'to_check' && x.tutor_id !== me.id && Pay.checks().indexOf(x) < 0 && new Date() - new Date(x.starts_at) > 86400000; }).slice(0, 3).forEach(function (x) {
+          out.push(row(person(x.tutor_id) + ' hasn\'t confirmed ' + person(x.student_id) + '\'s lesson', esc(Pay.when(x.starts_at)) + '. It isn\'t charged until someone does', 'Look', { tab: 'lessons', open: 'lessons-register' }));
+        });
         students().filter(function (p) { return !teamOf(p).length && takesArea(p); }).forEach(function (p) { out.push(row(person(p.id) + ' needs a tutor', '', 'Choose', { tab: 'students', student: p.id })); });
       }
       if (google) out.push(row(google[0], google[1], google[2], { tab: 'lessons', open: 'lessons-google' }));

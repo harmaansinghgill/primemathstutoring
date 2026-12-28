@@ -225,6 +225,8 @@ sends back, like "Direct Debit, account ending 2345".
 5. A Direct Debit takes about three working days to clear; the register shows "Direct Debit going through" until then.
    If a payment fails, the tutor and admins are told. An admin can **Try again**, or press **Don't charge**.
 6. To refund a paid lesson, an admin presses **Refund** in the register.
+7. **Lesson register and payments** (Lessons tab) shows an admin every tutor's lessons: who said it happened and when, and when it was
+   charged. **Charge now** takes a marked lesson's payment straight away. Lessons another tutor hasn't confirmed are at the top.
 
 **Cancellations** (Part 9, `cancellations.sql`)
 

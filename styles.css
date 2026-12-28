@@ -1374,6 +1374,8 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .pay-row.is-ask { border-color: var(--brand); }
 .pay-row p { margin: 0; }
 .pay-when { font-weight: 600; }
+.pay-sub { margin: 0 0 0.6rem; font-size: 1rem; }
+.pay-list + .pay-sub { margin-top: 1.4rem; }
 .pay-amt { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pay-acts { grid-column: 1 / -1; }
 .pay-acts:empty { display: none; }
