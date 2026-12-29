@@ -1417,7 +1417,7 @@
     // One row: a whole lesson (key is its folder) or a single file (key is its id)
     function row(key, title, files, where) {
       var on = open === key, line = sharedLine(files), share = files.filter(shareable);
-      files = files.slice().sort(function (a, b) { return Object.keys(KIND).indexOf(a.kind) - Object.keys(KIND).indexOf(b.kind); });
+      files = files.slice().sort(function (a, b) { return Object.keys(KIND).indexOf(a.kind) - Object.keys(KIND).indexOf(b.kind) || sorter.compare(a.title, b.title); });
       return '<article class="bank-row' + (on ? ' is-open' : '') + '" data-bank-key="' + esc(key) + '"><div class="bank-top"><div class="bank-name"><h3>' + esc(title) + '</h3>' +
         (where ? '<p class="portal-muted portal-small">' + esc(where) + '</p>' : '') +
         (share.length && !share.every(function (f) { return f.checked; }) ? '<p class="portal-muted portal-small">Not checked yet</p>' : '') +

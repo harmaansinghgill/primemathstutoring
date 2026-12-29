@@ -1442,11 +1442,11 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 #res-views { margin-bottom: 1rem; }
 .bank-row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.7rem 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
 .bank-row.is-open { border-color: var(--brand); }
-.bank-top { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem 1rem; }
-.bank-name { display: grid; gap: 0.1rem; min-width: 0; overflow-wrap: anywhere; }
+.bank-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem 1rem; }
+.bank-name { display: grid; gap: 0.1rem; flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; }
 .bank-name h3 { font-size: 1.02rem; }
 .bank-shared { color: var(--brand); }
-.bank-files { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; flex: none; }
+.bank-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; flex: 0 1 auto; }
 .bank-section { font-size: 1.15rem; margin-top: 0.6rem; }
 .bank-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; border-top: 1px solid var(--line); padding-top: 0.9rem; }
 .bank-scroll { overflow-x: auto; }
@@ -1461,8 +1461,7 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .bank-panel .form-status:empty { display: none; }
 @media (max-width: 560px) {
   .res-card { flex-direction: column; align-items: stretch; }
-  .bank-top { flex-direction: column; align-items: stretch; }
-  .bank-files { justify-content: flex-start; }
+  .bank-name { flex-basis: 100%; }
   .res-actions { flex-wrap: wrap; }
   .lib-folders { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
