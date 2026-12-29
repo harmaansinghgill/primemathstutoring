@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
 <link rel="canonical" href="https://www.primemathstutoring.co.uk/portal">
 <link rel="preload" href="/fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css?v=22069ea8">
+<link rel="stylesheet" href="/styles.css?v=0147f5aa">
 </head>
 <body>
 
@@ -25,6 +25,9 @@
       <span class="brand-name"><span data-brand="maths">Prime Maths</span><span data-brand="science" hidden>Prime Science</span> <span>Tutoring</span></span>
     </a>
     <div class="header-actions" id="account" hidden>
+      <button type="button" class="bell" id="refresh" aria-label="Refresh" title="Refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4"/><path d="M19.5 3.5v4.3h-4.3"/></svg>
+      </button>
       <button type="button" class="bell" id="bell" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></svg>
         <span class="badge" id="bell-count" hidden>0</span>
@@ -33,6 +36,7 @@
     </div>
     <a class="link-back" id="back-link" href="/" data-site="">Back to the site</a>
   </div>
+  <div class="update-bar" id="update-bar" role="status"></div>
 </header>
 
 <!-- Notifications (opened from the bell) -->
@@ -451,6 +455,6 @@
 
 <script src="/vendor/supabase.js"></script>
 <script src="/papers.js?v=5631b144"></script>
-<script src="/portal.js?v=cfbb3de5"></script>
+<script src="/portal.js?v=78636386"></script>
 </body>
 </html>
