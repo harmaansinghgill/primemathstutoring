@@ -317,6 +317,7 @@
       client.from('lesson_covers').select('*').gte('lesson_date', new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)),
       fetchAll(function () { return client.from('exam_plans').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }); }),
       fetchAll(function () { return client.from('paper_scores').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }).order('paper', { ascending: true }); }),
+      me.role === 'admin' ? client.from('last_seen').select('*') : Promise.resolve({ data: null }),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       if (!me || me.id !== who) return new Promise(function () {});   // they logged out while it was loading, so stop here
@@ -347,6 +348,7 @@
       D.covers = all[1][6].error ? [] : all[1][6].data;
       D.plans = all[1][7].error || all[1][8].error ? null : all[1][7].data;   // null: the tracker isn't set up yet, so it stays hidden
       D.papers = all[1][8].error ? [] : all[1][8].data;
+      D.seen = all[1][9].error ? null : all[1][9].data;   // admins only
       ALL = { homework: D.homework, resources: D.resources, lessons: D.lessons };
       split();
     });
@@ -691,10 +693,22 @@
         .on('postgres_changes', { event: '*', schema: 'public', table: 'lessons' }, liveSoon)
         .subscribe();
     } catch (e) { live = null; }
-    poll = setInterval(function () { if (!document.hidden) liveSoon(); }, 60000);
+    poll = setInterval(function () { if (!document.hidden) { hereNow(); liveSoon(); } }, 60000);
+    hereNow();
     document.addEventListener('visibilitychange', onVisible);
   }
-  function onVisible() { if (!document.hidden && D) liveSoon(); }
+  function onVisible() { if (!document.hidden && D) { hereNow(); liveSoon(); } }
+  // Notes that you're on, so an admin can see who has been online. It never matters if it fails.
+  function hereNow() { client.rpc('i_am_here').then(function () {}, function () {}); }
+  // "Online now", "Last online today, 18:33" or "Not logged in yet". Blank unless you're an admin.
+  function seenChip(id) {
+    if (!D.seen) return '';
+    var row = by(D.seen, 'user_id', id)[0];
+    if (!row) return '<span class="seen">Not logged in yet</span>';
+    if (Date.now() - new Date(row.seen_at) < 3 * 60000) return '<span class="seen is-on">Online now</span>';
+    var when = formatWhen(row.seen_at);
+    return '<span class="seen">Last online ' + esc(/^\d\d:/.test(when) ? 'today, ' + when : when.replace(/^Yesterday /, 'yesterday, ')) + '</span>';
+  }
   function stopLive() {
     if (live) { try { client.removeChannel(live); } catch (e) { /* already gone */ } live = null; }
     clearInterval(poll); poll = null;
@@ -1341,6 +1355,7 @@
     function inside(f, p) { return !p || f === p || f.indexOf(p + '/') === 0; }
     function shareable(f) { return f.kind !== 'plan' && f.kind !== 'guide'; }
     function mayShare(files) { return me.role === 'admin' || files.every(function (f) { return f.checked || f.created_by === me.id; }); }
+    function isWork(f) { return f.kind === 'homework' || f.kind === 'other'; }
     function mayEdit(f) { return me.role === 'admin' || f.created_by === me.id; }
 
     // What a file is called next to others: 'Homework', or its title when a lesson has two of them
@@ -1409,6 +1424,10 @@
         (files.some(function (f) { return f.kind === 'plan'; }) ? ' Lesson plans are never shared.' : '') + '</p>' +
         (mine.length ? grid(mine, share) : '') +
         (others.length ? '<details class="bank-others" data-keep="bank-others"' + (mine.length ? '' : ' open') + '><summary>Other tutors\' students</summary>' + grid(others, share) + '</details>' : '');
+      var work = files.filter(function (f) { return f.file_path && isWork(f) && mayShare([f]); });
+      if (work.length) html += '<div class="bank-set">' + work.map(function (f) {
+        return '<button type="button" class="btn btn-small" data-bank-set="' + esc(f.id) + '">Set ' + (work.length > 1 ? esc(label(f, files)) : 'this') + ' as homework</button>'; }).join('') +
+        '<p class="portal-muted portal-small">Opens the homework form with the file added. Add a due date and they get a notification, an email and reminders.</p></div>';
       var edit = files.filter(mayEdit);
       if (edit.length) html += '<details class="bank-others" data-keep="bank-remove"><summary>Remove from the library</summary><p class="portal-muted portal-small">This deletes the file and takes it away from every student it was shared with.</p><div class="bank-remove">' +
         edit.map(function (f) { return '<button type="button" class="text-button" data-bank-remove="' + esc(f.id) + '">Remove: ' + esc(files.length > 1 ? label(f, files) : 'this file') + '</button>'; }).join('') + '</div></details>';
@@ -1498,6 +1517,15 @@
       }).catch(function (e) { box.checked = !box.checked; box.disabled = false; say2(key, friendly(e), 'error'); draw(); });
     }
 
+    function look(b, file) {
+      // The new tab has to open during the click, or browsers block it
+      var win = window.open('', '_blank');
+      client.storage.from(BUCKET).createSignedUrl(file, 3600).then(function (res) {
+        if (res.error) { if (win) win.close(); return alertInline(b, friendly(res.error)); }
+        if (win) { win.opener = null; win.location.href = res.data.signedUrl; } else location.href = res.data.signedUrl;
+      });
+    }
+
     document.addEventListener('input', function (e) {
       if (!e.target.classList.contains('bank-search')) return;
       q = e.target.value; open = null; note = null;
@@ -1524,14 +1552,12 @@
         if (again) again.querySelector('[data-bank-panel]').focus();
         return;
       }
-      if ((b = e.target.closest('[data-bank-open]'))) {
-        // The new tab has to open during the click, or browsers block it
-        var win = window.open('', '_blank');
-        client.storage.from(BUCKET).createSignedUrl(b.dataset.bankOpen, 3600).then(function (res) {
-          if (res.error) { if (win) win.close(); return alertInline(b, friendly(res.error)); }
-          if (win) { win.opener = null; win.location.href = res.data.signedUrl; } else location.href = res.data.signedUrl;
-        });
-        return;
+      if ((b = e.target.closest('[data-bank-open]'))) return look(b, b.dataset.bankOpen);
+      if ((b = e.target.closest('[data-bank-set]'))) {
+        // Anyone you've shared this lesson with in the last day is added for you. Earlier ones aren't: they may have done it already.
+        var files = filesFor(b.closest('.bank-row').dataset.bankKey), day = Date.now() - 86400000, who = [];
+        sharesOf(files).forEach(function (r) { if (r.student_id && new Date(r.created_at) > day && who.indexOf(r.student_id) < 0) who.push(r.student_id); });
+        return HwFile.start(by(files, 'id', b.dataset.bankSet)[0], who);
       }
       if ((b = e.target.closest('[data-bank-remove]'))) {
         if (b.dataset.confirm !== 'yes') { b.dataset.confirm = 'yes'; b.textContent = 'Click again to remove'; return; }
@@ -1563,7 +1589,11 @@
         if (id) client.from('library').delete().eq('id', id).then(function () {}); // no half-added files
       });
     });
-    return { render: render, view: function () { return view; }, setView: function (v) { view = v; } };
+    return { render: render, view: function () { return view; }, setView: function (v) { view = v; },
+      // For setting homework from the library
+      work: function () { return rows().filter(function (f) { return f.file_path && isWork(f) && mayShare([f]); }); },
+      file: function (id) { return by(bank || [], 'id', id)[0]; },
+      isWork: isWork, leaf: leaf, parentOf: parentOf, inside: inside, subjectOf: folderSubject, look: look, compare: sorter.compare };
   })();
 
   document.addEventListener('submit', function (e) {
@@ -1617,6 +1647,7 @@
     $('bank-folder').placeholder = area === 'science' ? 'e.g. GCSE/GCSE Physics/Topic tests' : 'e.g. GCSE/GCSE Maths/Topic tests';
     var subjectOptions = areaSubjects().map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + '</option>'; }).join('');
     $('hw-subject').innerHTML = subjectOptions;
+    HwFile.clear();
     $('res-subject').innerHTML = '<option value="all">All subjects</option>' + subjectOptions;
   }
 
@@ -1795,7 +1826,7 @@
           '<input id="name-' + id + '" class="name-input" data-keep="name-' + id + '" value="' + esc(p.full_name) + '" placeholder="Full name"></div>' +
           '<div class="field"><label>Email</label><p class="portal-static">' + esc(p.email) + '</p></div></div>';
         var paying = bill && bill.status === 'active';
-        return '<details class="student-card" data-keep="stu-' + id + '">' + sum(esc(p.full_name || p.email), sumLine) +
+        return '<details class="student-card" data-keep="stu-' + id + '">' + sum(esc(p.full_name || p.email), sumLine, seenChip(p.id)) +
           '<form class="window student-form" data-id="' + id + '" novalidate><div class="form">' +
           (isStudent
             ? '<div class="field"><label for="notes-' + id + '">Tutor notes <span class="optional">Only tutors see these</span></label>' +
@@ -3825,6 +3856,7 @@
       $('hw-students-empty').hidden = pool().length > 0;
       $('hw-search').disabled = !pool().length;
       if (!$('hw-options').hidden) list();
+      if (HwFile) HwFile.draw();   // "Already shared with" follows who's picked
     }
 
     function list() {
@@ -3888,7 +3920,107 @@
       mine().forEach(function (p) { if (picked.indexOf(p.id) === -1) picked.push(p.id); });
       render();
     });
-    return { render: render, clear: function () { picked = []; $('hw-search').value = ''; close(); render(); } };
+    return { render: render, clear: function () { picked = []; $('hw-search').value = ''; close(); render(); },
+      picked: function () { return picked.slice(); }, add: function (ids) { ids.forEach(function (id) { if (picked.indexOf(id) < 0) picked.push(id); }); render(); } };
+  })();
+
+  // --- The worksheet: picked from the tutor library or from what a student already has, or your own file ------
+  var HwFile = (function () {
+    var chosen = null, path = '', shown = [];
+    function isOpen() { return !$('hw-res-box').hidden; }
+    function toggle(on) { $('hw-res-box').hidden = !on; $('hw-res').setAttribute('aria-expanded', String(on)); $('hw-res').textContent = on ? 'Close' : chosen ? 'Choose a different one' : 'Choose from resources'; if (on) draw(); }
+    function fromLibrary(f) { return { id: f.id, title: f.title, where: (function (l) { return f.title.indexOf(l) === 0 ? Bank.leaf(Bank.parentOf(f.folder)) : l; })(Bank.leaf(f.folder)), path: f.file_path, name: f.file_name }; }
+    // What the picked students already have in Resources, newest first. Slides aren't homework, so they're left out.
+    function already() {
+      var ids = HwPick.picked(), seen = {};
+      return D.resources.filter(function (r) {
+        var key = r.library_id || r.id, f = r.library_id && Bank.file(r.library_id);
+        if (!r.file_path || ids.indexOf(r.student_id) < 0 || seen[key] || (r.library_id && !(f && Bank.isWork(f)))) return false;
+        return (seen[key] = true);
+      }).slice(0, 6).map(function (r) { return { id: r.library_id || r.id, title: r.title, where: r.folder || subjectName(r.subject), path: r.file_path, name: r.file_name }; });
+    }
+    function rowsHtml(list) {
+      return list.map(function (f) {
+        shown.push(f);
+        return '<div class="hw-res-row"><button type="button" class="hw-res-use" data-hw-use="' + (shown.length - 1) + '"><strong>' + esc(f.title) + '</strong><span class="portal-muted portal-small">' + esc(f.where) + '</span></button>' +
+          '<button type="button" class="text-button" data-hw-look="' + esc(f.path) + '" aria-label="' + esc('Look at ' + f.title) + '">Look</button></div>';
+      }).join('');
+    }
+    function draw() {
+      $('hw-chosen').hidden = !chosen;
+      $('hw-chosen').innerHTML = chosen ? '<span class="token">' + esc(chosen.name || chosen.title) + '<button type="button" data-hw-drop aria-label="Take the worksheet off">&times;</button></span>' +
+        '<button type="button" class="text-button" data-hw-look="' + esc(chosen.path) + '">Look</button>' : '';
+      if (!isOpen()) return;
+      var words = $('hw-res-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean), work = Bank.work(), html = '';
+      shown = [];
+      if (words.length) {
+        var hits = work.filter(function (f) { var hay = (f.title + ' ' + f.folder + ' ' + (f.section || '')).toLowerCase(); return words.every(function (w) { return hay.indexOf(w) >= 0; }); });
+        // "p4" should find P4 before P40
+        hits.sort(function (a, b) { return (b.title.toLowerCase().split(/[\s:]/)[0] === words[0]) - (a.title.toLowerCase().split(/[\s:]/)[0] === words[0]); });
+        html = hits.length ? rowsHtml(hits.slice(0, 30).map(fromLibrary)) + (hits.length > 30 ? '<p class="portal-muted portal-small">' + (hits.length - 30) + ' more: keep typing to narrow it down.</p>' : '')
+          : '<p class="portal-muted">Nothing in the library matches that.</p>';
+      } else {
+        var mine = path ? [] : already();
+        if (mine.length) html += '<h4>Already shared with ' + esc(HwPick.picked().map(function (id) { return firstName(nameOf(id)); }).join(', ')) + '</h4>' + rowsHtml(mine);
+        if (path) html += '<button type="button" class="text-button" data-hw-go="' + esc(Bank.parentOf(path)) + '">&larr; Back</button><h4>' + esc(path.split('/').join(' / ')) + '</h4>';
+        else html += '<h4>Tutor library</h4>';
+        // A folder with one worksheet in it is a lesson, so show the worksheet itself. The rest are folders to open.
+        var folders = {}, here = [];
+        work.filter(function (f) { return Bank.inside(f.folder, path); }).forEach(function (f) {
+          var rest = path ? f.folder.slice(path.length + 1) : f.folder, next = rest.split('/')[0];
+          if (!rest) here.push(f); else (folders[(path ? path + '/' : '') + next] = folders[(path ? path + '/' : '') + next] || []).push(f);
+        });
+        var open = [];
+        Object.keys(folders).forEach(function (k) { if (folders[k].length === 1 && folders[k][0].folder === k) here.push(folders[k][0]); else open.push(k); });
+        here.sort(function (a, b) { return a.position - b.position || Bank.compare(a.title, b.title); });
+        open.sort(Bank.compare);
+        html += (open.length ? '<div class="hw-res-folders">' + open.map(function (k) { return '<button type="button" class="lib-chip" data-hw-go="' + esc(k) + '">' + esc(Bank.leaf(k)) + ' (' + folders[k].length + ')</button>'; }).join('') + '</div>' : '') +
+          rowsHtml(here.map(fromLibrary)) + (!open.length && !here.length ? '<p class="portal-muted">No homework in the library yet.</p>' : '');
+      }
+      $('hw-res-list').innerHTML = html;
+    }
+    var filled = '';   // the title we put in, so picking again can change it but never what you typed
+    function choose(f) {
+      chosen = f; $('hw-file').value = '';
+      var t = $('hw-title-input');
+      if (!t.value.trim() || t.value === filled) t.value = filled = f.title.replace(/: homework$/i, '');
+      toggle(false); draw();
+    }
+    function clear() { chosen = null; path = ''; filled = ''; $('hw-res-search').value = ''; toggle(false); draw(); }
+    $('hw-res').addEventListener('click', function () { toggle(!isOpen()); if (isOpen()) $('hw-res-search').focus(); });
+    $('hw-res-search').addEventListener('input', draw);
+    $('hw-res-search').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); if (this.value.trim() && shown[0]) { choose(shown[0]); $('hw-res').focus(); } }
+      else if (e.key === 'Escape') { e.preventDefault(); toggle(false); $('hw-res').focus(); }
+    });
+    $('hw-file').addEventListener('change', function () { if (this.files.length) { chosen = null; toggle(false); draw(); } });
+    $('hw-form').addEventListener('click', function (e) {
+      var b;
+      if ((b = e.target.closest('[data-hw-use]'))) { choose(shown[+b.dataset.hwUse]); $('hw-res').focus(); }
+      else if ((b = e.target.closest('[data-hw-go]'))) { path = b.dataset.hwGo; draw(); $('hw-res-list').scrollTop = 0; $('hw-res-search').focus(); }
+      else if ((b = e.target.closest('[data-hw-look]'))) Bank.look(b, b.dataset.hwLook);
+      else if (e.target.closest('[data-hw-drop]')) { chosen = null; toggle(false); draw(); $('hw-res').focus(); }
+    });
+    // From the library's Share panel: the form opens with the worksheet and the students already filled in
+    function start(f, ids) {
+      openTab('homework'); $('hw-new').open = true; say($('hw-form'), '');
+      var s = Bank.subjectOf(f.folder);
+      if (s !== 'maths' && $('hw-subject').value !== s) $('hw-subject').value = s;
+      HwPick.add(ids); choose(fromLibrary(f));
+      $('hw-new').scrollIntoView({ block: 'start' }); $('hw-due').focus({ preventScroll: true });
+    }
+    // The homework gets its own copy, so it stays put if the library file is changed or removed later
+    function copyTo(to) {
+      var store = client.storage.from(BUCKET), from = chosen.path;
+      return store.copy(from, to).then(function (res) {
+        if (!res.error) return to;
+        return store.download(from).then(function (d) {
+          if (d.error) throw d.error;
+          return store.upload(to, d.data, { upsert: false, contentType: d.data.type || undefined });
+        }).then(function (up) { if (up.error) throw up.error; return to; });
+      });
+    }
+    return { draw: draw, clear: clear, start: start, copyTo: copyTo, chosen: function () { return chosen; } };
   })();
 
   $('hw-subject').addEventListener('change', function () { StaffViews.homeworkForm(); });
@@ -3898,7 +4030,7 @@
     e.preventDefault();
     var form = e.target;
     var title = $('hw-title-input').value.trim(), due = $('hw-due').value, subject = $('hw-subject').value;
-    var file = $('hw-file').files[0];
+    var file = $('hw-file').files[0], picked = file ? null : HwFile.chosen();
     var selfQs = $('hw-self').value.trim();
     var answersText = selfQs ? $('hw-answers-text').value.trim() : '';
     var answersFile = selfQs ? $('hw-answers-file').files[0] : null;
@@ -3912,8 +4044,9 @@
       self_mark_questions: selfQs, answers_when: $('hw-answers-when').value,
     }).select().single().then(function (res) {
       hw = check(res);
-      return file ? upload('homework/' + hw.id + '/' + safeFileName(file.name), file).then(function (path) {
-        return client.from('homework').update({ attachment_path: path, attachment_name: storedName(path, file.name) }).eq('id', hw.id).then(check);
+      var name = file ? file.name : picked && (picked.name || picked.title), to = name && 'homework/' + hw.id + '/' + safeFileName(name);
+      return name ? (file ? upload(to, file) : HwFile.copyTo(to)).then(function (path) {
+        return client.from('homework').update({ attachment_path: path, attachment_name: storedName(path, name) }).eq('id', hw.id).then(check);
       }) : null;
     }).then(function () {
       if (!answersText && !answersFile) return null;
@@ -3928,6 +4061,7 @@
       busy(form, false);
       form.reset();
       $('hw-self-more').hidden = true;
+      HwFile.clear();
       HwPick.clear();
       say(form, 'Homework set. ' + (chosen.length === 1 ? 'Your student has' : 'Your students have') + ' been told.', 'success');
       return refresh();
