@@ -531,7 +531,7 @@
     if (t.tab === 'lessons' && staff) { if (t.google) Lessons.setFlash(t.google); openTab('lessons'); reveal(t.open); return; }
     if (t.tab === 'students' && staff && t.student) {
       StudentsView.whose = isMine(profileOf(t.student)) ? 'mine' : 'all';
-      openTab('students'); reveal('stu-' + t.student); return;
+      openTab('students'); reveal(t.open || 'stu-' + t.student); return;
     }
     if (t.hw) {
       if (!staff) {
@@ -2973,7 +2973,7 @@
         '<div class="next-lesson-acts">' + Lessons.joinHtml(l, true) + '</div></div>';
     }
     function staffRows() {
-      var out = [], admin = me.role === 'admin', google = Lessons.googleToDo();
+      var out = [], google = Lessons.googleToDo();
       // Lessons and calls another tutor can't make
       Lessons.coming(active(), 14).forEach(function (r) {
         if (r.cover && r.cover.asked && !r.cancel && !teaching(r)) out.push(row(person(r.tutor) + ' can\'t teach ' + person(r.l.student_id) + '. Can you?', esc(Lessons.dayLabel(r.key) + ', ' + Lessons.clock(r.start)), 'Look', { tab: 'lessons' }));
@@ -2993,15 +2993,37 @@
       out = out.concat(some(students().filter(function (p) { return unreadIn(p.id); }), 3, function (p) {
         return row('New message from ' + person(p.id), snippet(lastFrom(p.id)), 'Reply', { tab: 'messages', student: p.id });
       }, function (n) { return row('New messages from ' + plural(n, 'more student'), '', 'See all', { tab: 'messages' }); }));
-      if (admin) {
-        var failed = (D.sessions || []).filter(function (x) { return x.charge_status === 'failed'; });
-        if (failed.length) out.push(row(plural(failed.length, 'payment') + ' didn\'t go through', failed.length === 1 ? person(failed[0].student_id) + ', ' + esc(Pay.when(failed[0].starts_at)) : '', 'Look', { tab: 'lessons', open: 'lessons-register' }));
-        (D.sessions || []).filter(function (x) { return x.status === 'to_check' && x.tutor_id !== me.id && Pay.checks().indexOf(x) < 0 && new Date() - new Date(x.starts_at) > 86400000; }).slice(0, 3).forEach(function (x) {
-          out.push(row(person(x.tutor_id) + ' hasn\'t confirmed ' + person(x.student_id) + '\'s lesson', esc(Pay.when(x.starts_at)) + '. It isn\'t charged until someone does', 'Look', { tab: 'lessons', open: 'lessons-register' }));
-        });
-        students().filter(function (p) { return !teamOf(p).length && takesArea(p); }).forEach(function (p) { out.push(row(person(p.id) + ' needs a tutor', '', 'Choose', { tab: 'students', student: p.id })); });
-      }
       if (google) out.push(row(google[0], google[1], google[2], { tab: 'lessons', open: 'lessons-google' }));
+      return out;
+    }
+    // For the admin: what's holding the business up, worked out from what's in the portal, so nothing has to be ticked off
+    function ceoRows() {
+      var out = [];
+      var failed = (D.sessions || []).filter(function (x) { return x.charge_status === 'failed'; });
+      if (failed.length) out.push(row(plural(failed.length, 'payment') + ' didn\'t go through', failed.length === 1 ? person(failed[0].student_id) + ', ' + esc(Pay.when(failed[0].starts_at)) : '', 'Look', { tab: 'lessons', open: 'lessons-register' }));
+      (D.sessions || []).filter(function (x) { return x.status === 'to_check' && x.tutor_id !== me.id && Pay.checks().indexOf(x) < 0 && new Date() - new Date(x.starts_at) > 86400000; }).slice(0, 3).forEach(function (x) {
+        out.push(row(person(x.tutor_id) + ' hasn\'t confirmed ' + person(x.student_id) + '\'s lesson', esc(Pay.when(x.starts_at)) + '. It isn\'t charged until someone does', 'Look', { tab: 'lessons', open: 'lessons-register' }));
+      });
+      students().filter(function (p) { return !teamOf(p).length && takesArea(p); }).forEach(function (p) { out.push(row(person(p.id) + ' needs a tutor', '', 'Choose', { tab: 'students', student: p.id })); });
+      var DAY = 86400000, soon = Lessons.coming(active(), 35).filter(function (r) { return !r.cancel; });
+      students().filter(takesArea).map(function (p) {
+        return { p: p, weekly: active().some(function (l) { return l.student_id === p.id; }), next: soon.filter(function (r) { return r.l.student_id === p.id; })[0], seen: by(D.seen || [], 'user_id', p.id)[0] };
+      }).sort(function (a, b) { return (a.next ? a.next.key : '9') < (b.next ? b.next.key : '9') ? -1 : 1; }).forEach(function (x) {
+        var p = x.p, name = person(p.id), next = x.next ? 'Next lesson ' + esc(near(x.next.key)) : '', card = function (part) { return { tab: 'students', student: p.id, open: part + '-' + p.id }; };
+        if (!x.weekly) {
+          if (p.tutor_id) out.push(row(name + ' has no weekly lesson yet', D.seen ? (x.seen ? 'Last online ' + esc(onDay(x.seen.seen_at)) : 'Not logged in yet') : '', 'Set up', { tab: 'lessons', open: 'lessons-add' }));
+          return;
+        }
+        if (!p.hourly_rate_pence) out.push(row(name + ' has no price set', next, 'Set price', card('sp')));
+        if ((Pay.billingOf(p.id) || {}).status !== 'active') out.push(row(name + '\'s payments aren\'t set up', (next ? next + '. ' : '') + 'Lessons can\'t be charged until this is done', 'Get the link', card('sp')));
+        if (D.seen && !x.seen) out.push(row(name + ' hasn\'t logged in yet', next, 'Open', card('sp')));
+        // A day after the lesson, still nothing set
+        var taught = (D.sessions || []).filter(function (s) { return s.student_id === p.id && s.status === 'happened'; }).sort(function (a, b) { return a.starts_at < b.starts_at ? 1 : -1; })[0];
+        var ago = taught ? Date.now() - new Date(taught.starts_at) : 0;
+        if (ago > DAY && ago < 14 * DAY && !by(D.assigned, 'student_id', p.id).some(function (a) { var h = by(ALL.homework, 'id', a.homework_id)[0]; return h && h.created_at > taught.starts_at; })) {
+          out.push(row('No homework set since ' + name + '\'s last lesson', esc(Pay.when(taught.starts_at)) + (taught.tutor_id === me.id ? '' : ', with ' + person(taught.tutor_id)), taught.tutor_id === me.id ? 'Set it' : 'Look', { tab: 'homework' }));
+        }
+      });
       return out;
     }
     // Lessons and intro calls, one line each, with the day written once
@@ -3024,6 +3046,7 @@
       var mine = Lessons.coming(active(), 14).filter(teaching), diary = week(mine);
       return nextLesson(mine.filter(function (r) { return !r.cancel; })[0]) +
         section('To do', list(staffRows(), 'Nothing to do. You\'re all caught up.')) +
+        (me.role === 'admin' ? section('CEO', list(ceoRows(), 'Nothing needs you right now.')) : '') +
         (diary ? section('Next 14 days', diary) : '');
     }
 
