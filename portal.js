@@ -2397,7 +2397,7 @@
     function lengthText(m) { return m % 60 ? (m >= 60 ? Math.floor(m / 60) + 'h ' : '') + (m % 60) + ' min' : (m / 60) + (m === 60 ? ' hour' : ' hours'); }
     function active() { return (D.lessons || []).filter(function (l) { return l.status === 'active'; }); }
 
-    // The next 7 days of lessons (or `days`), in UK time. Each says if it has been cancelled.
+    // Lessons over the next `days` (7 if not given), in UK time. Each says if it has been cancelled.
     function coming(list, days) {
       var now = ukNow(), out = [];
       for (var i = 0; i < (days || 7); i++) {
@@ -2501,10 +2501,9 @@
     function comingHtml() {
       // My lessons, ones I'm covering, and ones another tutor needs someone for
       var rows = coming(active(), 14).filter(function (r) {
-        if (who === 'mine' && r.l.tutor_id !== me.id && r.tutor !== me.id && !(r.cover && r.cover.asked) && !(r.shared && isMine(profileOf(r.l.student_id)))) return false;
-        return r.key < addDays(ukNow().key, 7) || (r.cover && !r.cancel);
+        return who !== 'mine' || r.l.tutor_id === me.id || r.tutor === me.id || (r.cover && r.cover.asked) || (r.shared && isMine(profileOf(r.l.student_id)));
       });
-      return '<div class="lessons-head"><h2 class="portal-section-title">Next 7 days</h2>' +
+      return '<div class="lessons-head"><h2 class="portal-section-title">Next 14 days</h2>' +
         '<div class="seg" role="tablist" aria-label="Whose lessons">' + [['mine', 'Mine'], ['all', 'Everyone\'s']].map(function (t) {
           return '<button type="button" role="tab" data-who="' + t[0] + '" aria-selected="' + (who === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>' +
         (rows.length ? '<ul class="lesson-list">' + rows.map(function (r) {
@@ -2518,7 +2517,7 @@
             '<div class="lesson-who"><strong>' + esc(nameOfP(l.student_id)) + '</strong><span class="portal-muted portal-small">' + esc(l.subject || 'Maths') +
             (r.shared ? ' &middot; ' + (r.open ? esc(teamNames(profileOf(l.student_id), ' or ')) : r.tutor === me.id ? 'you\'re teaching' : esc(firstName(nameOfP(r.tutor))) + ' is teaching') : r.tutor !== l.tutor_id ? ' &middot; ' + (r.tutor === me.id ? 'you\'re covering for ' + esc(firstName(nameOfP(l.tutor_id))) : esc(firstName(nameOfP(r.tutor))) + ' is covering') : who === 'all' ? ' &middot; ' + esc(nameOfP(l.tutor_id)) : '') + '</span></div>' + right +
             (r.cancel ? '' : coverHtml(r)) + '</li>';
-        }).join('') + '</ul>' : '<p class="empty">' + (who === 'mine' ? 'No lessons of yours in the next 7 days.' : 'No lessons in the next 7 days.') + '</p>');
+        }).join('') + '</ul>' : '<p class="empty">' + (who === 'mine' ? 'No lessons of yours in the next 14 days.' : 'No lessons in the next 14 days.') + '</p>');
     }
 
     function formHtml(l) {
@@ -2965,7 +2964,7 @@
     function active() { return (D.lessons || []).filter(function (l) { return l.status === 'active'; }); }
     function teaching(r) { return r.open ? isMine(profileOf(r.l.student_id)) : r.tutor === me.id; }
     function nextLesson(r) {
-      if (!r) return '<p class="empty">No lessons in the next 7 days.</p>';
+      if (!r) return '<p class="empty">No lessons in the next 14 days.</p>';
       var l = r.l;
       return '<div class="next-lesson' + (r.live ? ' is-live' : '') + '"><div><p class="next-lesson-label">' + (r.live ? 'Starting now' : 'Next lesson') + '</p>' +
         '<p class="next-lesson-when">' + esc(nameOf(l.student_id)) + ', ' + (r.live ? '' : esc(near(r.key)) + ' at ') + esc(Lessons.clock(r.start)) + '</p>' +
@@ -3007,7 +3006,7 @@
     }
     // Lessons and intro calls, one line each, with the day written once
     function week(lessons) {
-      var last = Lessons.today(7);
+      var last = Lessons.today(14);
       var rows = lessons.map(function (r) {
         return { key: r.key, at: r.start, name: esc(nameOf(r.l.student_id)), what: esc(r.l.subject || 'Maths'), off: !!r.cancel };
       }).concat(Intros.upcoming().filter(function (b) { return b.tutor_id === me.id; }).map(function (b) {
@@ -3022,10 +3021,10 @@
       }).join('') + '</ul>' : '';
     }
     function staffHtml() {
-      var mine = Lessons.coming(active(), 7).filter(teaching), diary = week(mine);
+      var mine = Lessons.coming(active(), 14).filter(teaching), diary = week(mine);
       return nextLesson(mine.filter(function (r) { return !r.cancel; })[0]) +
         section('To do', list(staffRows(), 'Nothing to do. You\'re all caught up.')) +
-        (diary ? section('Next 7 days', diary) : '');
+        (diary ? section('Next 14 days', diary) : '');
     }
 
     // --- Students ---
