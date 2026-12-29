@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
 <link rel="canonical" href="https://www.primemathstutoring.co.uk/portal">
 <link rel="preload" href="/fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css?v=ed197027">
+<link rel="stylesheet" href="/styles.css?v=22069ea8">
 </head>
 <body>
 
@@ -243,7 +243,7 @@
       <div class="app-panel" id="t-homework" hidden>
         <div class="stack">
           <details class="fold fold-main" id="hw-new">
-            <summary class="sum"><span class="sum-main"><span class="sum-title">Set new homework</span><span class="sum-sub">Add a worksheet, choose a due date and pick who it's for</span></span></summary>
+            <summary class="sum"><span class="sum-main"><span class="sum-title">Set new homework</span><span class="sum-sub">Pick a worksheet from your resources or add your own, then choose who it's for</span></span></summary>
             <div class="fold-body">
             <form class="form" id="hw-form" novalidate>
               <div class="field-row">
@@ -265,7 +265,14 @@
                 <textarea id="hw-instructions" rows="3" placeholder="e.g. Questions 1 to 8. Show all working."></textarea>
               </div>
               <div class="field">
-                <label for="hw-file">Worksheet <span class="optional">Optional, PDF or image</span></label>
+                <label for="hw-file">Worksheet <span class="optional">Optional</span></label>
+                <div class="hw-chosen" id="hw-chosen" hidden></div>
+                <div class="hw-from"><button type="button" class="btn btn-small btn-ghost btn-cant" id="hw-res" aria-expanded="false" aria-controls="hw-res-box">Choose from resources</button></div>
+                <div class="hw-res-box" id="hw-res-box" hidden>
+                  <input id="hw-res-search" type="search" aria-label="Search the library" placeholder="Search by lesson, topic or code (P45)" autocomplete="off" spellcheck="false">
+                  <div class="hw-res-list" id="hw-res-list"></div>
+                </div>
+                <p class="portal-muted portal-small">Or add your own PDF or image:</p>
                 <input id="hw-file" type="file" accept=".pdf,image/*">
               </div>
               <fieldset class="field self-mark-set">
@@ -444,6 +451,6 @@
 
 <script src="/vendor/supabase.js"></script>
 <script src="/papers.js?v=5631b144"></script>
-<script src="/portal.js?v=d215982c"></script>
+<script src="/portal.js?v=cfbb3de5"></script>
 </body>
 </html>

@@ -1422,6 +1422,26 @@ details.hw-card > *:not(summary) { margin-top: 0.75rem; }
 .picker-options .portal-muted { font-size: 0.85rem; }
 .picker-more { padding: 0.6rem 0.75rem; color: var(--ink-2); font-size: 0.88rem; }
 #hw-add-mine { justify-self: start; }
+/* Homework: a worksheet from the library */
+.hw-from { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
+.hw-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.hw-chosen .token { border-radius: 14px; overflow-wrap: anywhere; min-width: 0; }
+.hw-chosen .token button { flex: none; }
+.hw-res-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; padding: 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2); }
+.hw-res-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; align-content: start; justify-items: start; max-height: 22rem; overflow-y: auto; }
+.hw-res-list h4 { font-size: 0.95rem; margin: 0.4rem 0 0; }
+.hw-res-folders { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.3rem; }
+.hw-res-folders .lib-chip { padding: 0.4rem 0.85rem; }
+.hw-res-row { display: flex; align-items: center; gap: 0.8rem; width: 100%; padding-right: 0.5rem; }
+.hw-res-use { flex: 1; min-width: 0; display: grid; gap: 0.1rem; text-align: left; padding: 0.55rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.95rem; cursor: pointer; overflow-wrap: anywhere; }
+.hw-res-use strong { font-weight: 500; }
+.hw-res-use:hover, .hw-res-use:focus-visible { border-color: var(--brand); }
+.bank-set { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
+.bank-set p { flex: 1 1 16rem; margin: 0; }
+/* When someone was last online (admins) */
+.seen { font-size: 0.85rem; color: var(--ink-2); display: inline-flex; align-items: center; gap: 0.4rem; }
+.seen.is-on { color: var(--ink); }
+.seen.is-on::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #3fb970; }
 /* The form card hides overflow, so the list opens in place and pushes the form down */
 .picker-options { position: static; margin-top: 0.4rem; box-shadow: none; }
 
