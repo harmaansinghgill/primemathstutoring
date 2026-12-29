@@ -1644,6 +1644,15 @@ html[data-area="science"] {
 .do-text > span { color: var(--ink-2); font-size: 0.9rem; overflow-wrap: anywhere; }
 .do-row .btn { flex: none; }
 .do-row:first-child .btn { border-color: var(--brand); color: var(--brand); }
+.job-row .toggle { flex: 1; min-width: 0; }
+.do-text > .is-bad { color: var(--error); }
+.job-row.is-done strong { text-decoration: line-through; color: var(--ink-2); font-weight: 400; }
+.job-add { margin-top: 0.7rem; display: grid; gap: 0.4rem; }
+.job-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.job-add-row input { width: auto; min-width: 0; }
+.job-add-row input[name="body"] { flex: 1 1 14rem; }
+.job-add-row input[type="date"] { flex: 0 1 10.5rem; }
+.job-add .form-status:empty { display: none; }
 .is-good { color: var(--success); font-weight: 600; }
 .week-list li { display: grid; grid-template-columns: 6.5rem 5rem minmax(0, 1fr) auto; align-items: baseline; gap: 0.75rem; padding: 0.7rem 1.1rem; }
 .week-list li.is-same { border-top-color: transparent; }
