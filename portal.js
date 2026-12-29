@@ -318,6 +318,8 @@
       fetchAll(function () { return client.from('exam_plans').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }); }),
       fetchAll(function () { return client.from('paper_scores').select('*').order('student_id', { ascending: true }).order('course', { ascending: true }).order('paper', { ascending: true }); }),
       me.role === 'admin' ? client.from('last_seen').select('*') : Promise.resolve({ data: null }),
+      // Jobs still to do, and ones ticked off in the last day
+      me.role === 'admin' ? client.from('ceo_jobs').select('*').or('done_at.is.null,done_at.gte.' + new Date(Date.now() - 86400000).toISOString()).order('created_at', { ascending: true }) : Promise.resolve({ data: [] }),
     ]);
     return Promise.all([Promise.all(q), extra, loadBank()]).then(function (all) {
       if (!me || me.id !== who) return new Promise(function () {});   // they logged out while it was loading, so stop here
@@ -349,6 +351,7 @@
       D.plans = all[1][7].error || all[1][8].error ? null : all[1][7].data;   // null: the tracker isn't set up yet, so it stays hidden
       D.papers = all[1][8].error ? [] : all[1][8].data;
       D.seen = all[1][9].error ? null : all[1][9].data;   // admins only
+      D.jobs = all[1][10].error ? [] : all[1][10].data;
       ALL = { homework: D.homework, resources: D.resources, lessons: D.lessons };
       split();
     });
@@ -3026,6 +3029,21 @@
       });
       return out;
     }
+    // Jobs the admin typed in. Soonest date first, then the order they were added. Ticked ones stay for the rest of the day, in case it was a slip.
+    function myJobs() {
+      return (D.jobs || []).filter(function (j) { return !j.done_at || localDay(new Date(j.done_at)) === localDay(new Date()); })
+        .sort(function (a, b) { return !!a.done_at - !!b.done_at || (a.due_on || '9999').localeCompare(b.due_on || '9999') || (a.created_at < b.created_at ? -1 : 1); });
+    }
+    function jobRow(j) {
+      var days = j.due_on ? daysUntil(j.due_on) : null, due = !j.due_on ? '' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 0 ? 'Was for ' + formatDate(j.due_on) : formatDate(j.due_on);
+      return '<li class="do-row job-row' + (j.done_at ? ' is-done' : '') + '"><label class="toggle"><input type="checkbox" data-job="' + esc(j.id) + '"' + (j.done_at ? ' checked' : '') + '><span class="do-text"><strong>' + esc(j.body) + '</strong>' +
+        (due && !j.done_at ? '<span' + (days < 0 ? ' class="is-bad"' : '') + '>' + esc(due) + '</span>' : '') + '</span></label></li>';
+    }
+    function ceoHtml() {
+      return list(ceoRows().concat(myJobs().map(jobRow)), 'Nothing needs you right now.') +
+        '<form class="job-add" id="job-add" novalidate><div class="field job-add-row"><input name="body" maxlength="300" aria-label="Add your own job" placeholder="Add your own job" autocomplete="off">' +
+        '<input name="due" type="date" aria-label="Date, optional" title="Date (optional)"><button class="btn btn-small btn-ghost" type="submit">Add</button></div><p class="form-status" role="status" aria-live="polite"></p></form>';
+    }
     // Lessons and intro calls, one line each, with the day written once
     function week(lessons) {
       var last = Lessons.today(14);
@@ -3046,7 +3064,7 @@
       var mine = Lessons.coming(active(), 14).filter(teaching), diary = week(mine);
       return nextLesson(mine.filter(function (r) { return !r.cancel; })[0]) +
         section('To do', list(staffRows(), 'Nothing to do. You\'re all caught up.')) +
-        (me.role === 'admin' ? section('CEO', list(ceoRows(), 'Nothing needs you right now.')) : '') +
+        (me.role === 'admin' ? section('CEO', ceoHtml()) : '') +
         (diary ? section('Next 14 days', diary) : '');
     }
 
@@ -3076,6 +3094,31 @@
     document.addEventListener('click', function (e) {
       var b = e.target.closest('[data-do]');
       if (b && D) goTo(JSON.parse(b.dataset.do));
+    });
+    document.addEventListener('submit', function (e) {
+      if (e.target.id !== 'job-add') return;
+      e.preventDefault();
+      var form = e.target, body = form.elements.body.value.trim();
+      if (!body) return say(form, 'Type the job first.', 'error');
+      busy(form, true); say(form, 'Adding…');
+      client.from('ceo_jobs').insert({ body: body, due_on: form.elements.due.value || null }).select().single().then(check).then(function (job) {
+        D.jobs.push(job);
+        renderTab('today');
+        $('job-add').elements.body.focus();
+      }).catch(function (err) { busy(form, false); say(form, friendly(err), 'error'); });
+    });
+    document.addEventListener('change', function (e) {
+      var id = e.target.dataset && e.target.dataset.job, job = id && by(D.jobs, 'id', id)[0], was = job && job.done_at;
+      if (!job) return;
+      var box = e.target, on = box.checked ? new Date().toISOString() : null;
+      box.disabled = true;
+      client.from('ceo_jobs').update({ done_at: on }).eq('id', id).then(check).then(function () {
+        job = by(D.jobs, 'id', id)[0]; if (job) job.done_at = on;
+        box.disabled = false; box.defaultChecked = box.checked;
+        // Don't redraw over a job that's half typed
+        box.closest('.job-row').classList.toggle('is-done', !!on);
+        if ($('job-add') && !$('job-add').elements.body.value) { renderTab('today'); var again = document.querySelector('[data-job="' + id + '"]'); if (again) again.focus({ preventScroll: true }); }
+      }).catch(function (err) { box.disabled = false; box.checked = !!was; say($('job-add'), friendly(err), 'error'); });
     });
     return { staff: staffHtml, student: studentHtml };
   })();

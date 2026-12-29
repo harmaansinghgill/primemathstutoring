@@ -50,7 +50,7 @@
   var TUTOR = /for=science/.test(location.search) ? 'Alex' : 'Harmaan';
   function query(t) {
     var one = false, q = {};
-    ['select', 'order', 'limit', 'range', 'eq', 'gte', 'lte', 'in', 'is', 'neq', 'update', 'insert', 'upsert', 'delete'].forEach(function (k) { q[k] = function () { return q; }; });
+    ['select', 'order', 'limit', 'range', 'eq', 'gte', 'lte', 'in', 'is', 'or', 'neq', 'update', 'insert', 'upsert', 'delete'].forEach(function (k) { q[k] = function () { return q; }; });
     q.single = q.maybeSingle = function () { one = true; return q; };
     q.then = function (a, b) { var rows = JSON.parse(JSON.stringify(T[t] || [])); return Promise.resolve({ data: one ? rows[0] : rows, error: null }).then(a, b); };
     return q;
