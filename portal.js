@@ -693,11 +693,34 @@
         .on('postgres_changes', { event: '*', schema: 'public', table: 'lessons' }, liveSoon)
         .subscribe();
     } catch (e) { live = null; }
-    poll = setInterval(function () { if (!document.hidden) { hereNow(); liveSoon(); } }, 60000);
-    hereNow();
+    poll = setInterval(function () { if (!document.hidden) { hereNow(); liveSoon(); if (Date.now() - lastLook > 290000) lookForUpdate(); } }, 60000);
+    hereNow(); lookForUpdate();
     document.addEventListener('visibilitychange', onVisible);
   }
-  function onVisible() { if (!document.hidden && D) { hereNow(); liveSoon(); } }
+  function onVisible() { if (!document.hidden && D) { hereNow(); liveSoon(); lookForUpdate(); } }
+  // --- Refreshing, and noticing when the portal has been updated ---
+  // The site can hand out an old copy of this page for ten minutes, so both of these ask for it under an address nobody has used yet.
+  function stampsIn(html) { return (html.match(/\/(?:styles\.css|papers\.js|portal\.js)\?v=\w+/g) || []).sort().join(' '); }
+  var ourStamps = stampsIn(document.documentElement.outerHTML), lastLook = 0;
+  function lookForUpdate() {
+    if (!me || $('update-bar').innerHTML || Date.now() - lastLook < 60000) return;
+    lastLook = Date.now();
+    fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (html) {
+      var now = stampsIn(html);
+      if (me && now && now !== ourStamps) $('update-bar').innerHTML = '<span>The portal has been updated.</span><button type="button" class="btn btn-small" data-refresh>Refresh</button>';
+    }).catch(function () { /* offline: look again later */ });
+  }
+  function freshPage() {
+    var typed = Array.prototype.some.call(document.querySelectorAll('#main input, #main textarea'), function (i) {
+      if (!i.offsetParent || i.type === 'search' || /^(checkbox|radio|hidden)$/.test(i.type)) return false;
+      return i.type === 'file' ? i.files.length > 0 : i.value !== i.defaultValue;
+    });
+    if (typed && !confirm('You\'ve typed something that isn\'t saved or sent yet. Refresh anyway?')) return;
+    location.replace(location.pathname + '?go=' + encodeURIComponent(D ? tab : 'today') + '&r=' + Date.now());
+  }
+  $('refresh').addEventListener('click', freshPage);
+  $('update-bar').addEventListener('click', function (e) { if (e.target.closest('[data-refresh]')) freshPage(); });
+
   // Notes that you're on, so an admin can see who has been online. It never matters if it fails.
   function hereNow() { client.rpc('i_am_here').then(function () {}, function () {}); }
   // "Online now", "Last online today, 18:33" or "Not logged in yet". Blank unless you're an admin.

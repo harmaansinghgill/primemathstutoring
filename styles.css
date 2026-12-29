@@ -860,6 +860,9 @@ html:has(.print-doc), .print-doc { background: #FFFFFF; }
 .bell { position: relative; display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
 .bell:hover, .bell[aria-expanded="true"] { border-color: var(--brand); }
 .bell svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.update-bar:empty { display: none; }
+.update-bar .btn { border: 0; }
+.update-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem 1rem; padding: 0.5rem 1rem; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--brand) 16%, var(--card)); color: var(--ink); font-size: 0.95rem; }
 .badge { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding: 0 0.35rem; border-radius: 999px; background: var(--brand); color: var(--on-brand); font-size: 0.72rem; font-weight: 700; line-height: 1; }
 .badge[hidden] { display: none; }
 .bell .badge { position: absolute; top: -0.3rem; right: -0.35rem; }
