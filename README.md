@@ -65,7 +65,7 @@ If you own both the `.co.uk` and the `.com`, point the second one at the first u
 
 ## Common edits
 
-**Prices** (currently £25 KS3 and GCSE, £30 A-level Maths, £35 A-level Further Maths) appear in four places in `index.html`: the "At a glance" box near the top, the price table, the "How much does it cost?" FAQ and the `priceRange` line near the top of the file. Search the file for `£` to find them all.
+**Prices** (currently £25 KS3 and GCSE, £27.50 GCSE Further Maths, £30 A-level Maths, £35 A-level Further Maths) appear in four places in `index.html`: the "At a glance" box near the top, the price table, the "How much does it cost?" FAQ and the `priceRange` line near the top of the file. Search the file for `£` to find them all.
 
 **Your photo:** the round picture in the About section shows the logo for now. To use a photo instead, save it as `images/harmaan.jpg` (square, at least 400 × 400 pixels), then in `index.html` find `<div class="avatar"` and replace everything inside it with `<img src="images/harmaan.jpg" alt="">`.
 

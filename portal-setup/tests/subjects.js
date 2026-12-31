@@ -57,7 +57,7 @@ const ts = fs.readFileSync(path.join(__dirname, '..', 'functions', 'student-acco
 const body = ts.slice(ts.indexOf('function fromSubject')).split('\n}\n')[0] + '\n}';
 const fromSubject = new Function(body.replace(/\(subject: string\): \{.*\} \{/, '(subject) {') + '; return fromSubject;')();
 [['GCSE Biology', 'biology', 2500, 'GCSE'], ['GCSE Chemistry', 'chemistry', 2500, 'GCSE'], ['GCSE Physics', 'physics', 2500, 'GCSE'], ['GCSE Combined Science', 'science', 2500, 'GCSE'], ['GCSE Biology, Chemistry and Physics', 'biology,chemistry,physics', 2500, 'GCSE'],
-  ['A-level Physics', 'physics', 3000, 'A level'], ['GCSE Maths', 'maths', 2500, 'GCSE'], ['A-level Maths', 'maths', 3000, 'A level'], ['GCSE Further Maths', 'maths,further-maths', 2500, 'GCSE'],
+  ['A-level Physics', 'physics', 3000, 'A level'], ['GCSE Maths', 'maths', 2500, 'GCSE'], ['A-level Maths', 'maths', 3000, 'A level'], ['GCSE Further Maths', 'maths,further-maths', 2750, 'GCSE'],
   ['A-level Further Maths', 'maths,further-maths', 3500, 'A level'], ['KS3 Maths', 'maths', 2500, 'KS3'], ['Science', 'science', null, '']].forEach(([name, subjects, pence, level]) => {
   const r = fromSubject(name); ok('booking: ' + name, r.subjects.join() === subjects && r.pence === pence && r.level === level, JSON.stringify(r));
 });
