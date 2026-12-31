@@ -74,7 +74,7 @@ function fromSubject(subject: string): { subjects: string[]; pence: number | nul
     return { subjects: sciences, pence: a ? 3000 : 2500, level: a ? 'A level' : 'GCSE' };
   }
   if (s.includes('further') && s.includes('a-level')) return { subjects: ['maths', 'further-maths'], pence: 3500, level: 'A level' };
-  if (s.includes('further')) return { subjects: ['maths', 'further-maths'], pence: 2500, level: 'GCSE' };
+  if (s.includes('further')) return { subjects: ['maths', 'further-maths'], pence: 2750, level: 'GCSE' };
   if (s.includes('a-level')) return { subjects: ['maths'], pence: 3000, level: 'A level' };
   if (s.includes('gcse') || s.includes('ks3')) return { subjects: ['maths'], pence: 2500, level: s.includes('ks3') ? 'KS3' : 'GCSE' };
   if (s.includes('science')) return { subjects: ['science'], pence: null, level: '' };

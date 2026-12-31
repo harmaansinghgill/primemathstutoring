@@ -1873,7 +1873,7 @@
                 '<label class="toggle"><input type="checkbox" class="parent-updates"' + (p.parent_updates ? ' checked' : '') + '><span><strong>Email them updates</strong><span class="portal-muted portal-small">New homework, reminders and marks. Never messages.</span></span></label>' +
                 '<div class="field-row"><div class="field"><label for="rate-' + id + '">Price per hour (£)</label>' +
                   '<input id="rate-' + id + '" class="rate-input" type="number" inputmode="decimal" min="0" max="1000" step="0.5" data-keep="rate-' + id + '" value="' + (p.hourly_rate_pence ? (p.hourly_rate_pence / 100) : '') + '" placeholder="25">' +
-                  '<p class="portal-muted portal-small">£25 KS3 and GCSE, £30 A level, £35 A level Further Maths, £32.50 intensive.</p></div>' +
+                  '<p class="portal-muted portal-small">£25 KS3 and GCSE, £27.50 GCSE Further Maths, £30 A level, £35 A level Further Maths, £32.50 intensive.</p></div>' +
                 '<div class="field"><label>Payments</label><p class="portal-static">' + (paying ? '&#10003; ' + esc(bill.method_label) : 'Not set up yet') + '</p>' +
                   '<button type="button" class="text-button" data-pay-link="' + id + '">' + (paying ? 'Get a link to change it' : 'Get a set-up link for the parent') + '</button><div class="pay-link-box"></div></div></div>' +
                 '<div class="field"><label for="free-' + id + '">Free lessons owed</label>' +
@@ -4233,7 +4233,7 @@
   });
 
   // Add a student who didn't book through the website: makes their login and fills in their card
-  var PRICE = { 'KS3 Maths': 25, 'GCSE Maths': 25, 'GCSE Further Maths': 25, 'A-level Maths': 30, 'A-level Further Maths': 35,
+  var PRICE = { 'KS3 Maths': 25, 'GCSE Maths': 25, 'GCSE Further Maths': 27.5, 'A-level Maths': 30, 'A-level Further Maths': 35,
     'GCSE Biology': 25, 'GCSE Chemistry': 25, 'GCSE Physics': 25, 'GCSE Combined Science': 25, 'A-level Physics': 30 };
   function setUpAddStudent() {
     $('add-tutor').innerHTML = staffList().map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === me.id ? ' selected' : '') + '>' + esc(p.full_name || p.email) + '</option>'; }).join('');
